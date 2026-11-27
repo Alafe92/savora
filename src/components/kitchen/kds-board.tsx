@@ -289,7 +289,10 @@ export function KdsBoard({ initialOrders, userRole, userName }: KdsBoardProps) {
               type="button"
               size="sm"
               variant="outline"
-              onClick={() => void signOut({ callbackUrl: "/login" })}
+              onClick={async () => {
+                await signOut({ redirect: false });
+                window.location.assign("/");
+              }}
               className="rounded-full border-white/15 bg-white/5 text-white hover:bg-white/10"
             >
               <LogOut className="h-3.5 w-3.5" />

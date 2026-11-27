@@ -295,7 +295,10 @@ export function AdminDashboard({ userName }: AdminDashboardProps) {
               type="button"
               size="sm"
               variant="outline"
-              onClick={() => void signOut({ callbackUrl: "/login" })}
+              onClick={async () => {
+                await signOut({ redirect: false });
+                window.location.assign("/");
+              }}
               className="rounded-full border-white/25 bg-white/10 text-white hover:bg-white/20"
             >
               <LogOut className="h-3.5 w-3.5" />
