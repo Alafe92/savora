@@ -126,6 +126,7 @@ export function ModifierModal() {
             src={dish.imageUrl}
             alt={dish.name}
             fill
+            unoptimized={!dish.imageUrl.includes("unsplash.com")}
             sizes="576px"
             className="object-cover"
           />

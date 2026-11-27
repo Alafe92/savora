@@ -10,13 +10,21 @@ import {
   LogOut,
   MapPin,
   Mic,
+  Pencil,
   Plus,
   RefreshCw,
   Trash2,
   UtensilsCrossed,
 } from "lucide-react";
 import { cn, formatNaira } from "@/lib/utils";
+import { DEFAULT_DISH_IMAGE_URL } from "@/lib/validators/admin-menu";
 import type { StoreCategory, StoreDeliveryZone, StoreMenuItem } from "@/types/storefront";
+import { DishEditorDialog } from "@/components/admin/dish-editor-dialog";
+import {
+  DishImageField,
+  buildDishPayload,
+  extractDishSizePrices,
+} from "@/components/admin/dish-form-shared";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -86,13 +94,22 @@ export function AdminDashboard({ userName }: AdminDashboardProps) {
   const [loading, setLoading] = useState(true);
   const [dbError, setDbError] = useState<string | null>(null);
 
-  // Create dish form state
+  // Create & Edit dish form state
   const [newDishName, setNewDishName] = useState("");
   const [newDishCategoryId, setNewDishCategoryId] = useState("");
-  const [newDishPriceNaira, setNewDishPriceNaira] = useState("5500");
-  const [newDishSpice, setNewDishSpice] = useState("MEDIUM");
+  const [newDishImageUrl, setNewDishImageUrl] = useState(DEFAULT_DISH_IMAGE_URL);
+  const [newDishSmallNaira, setNewDishSmallNaira] = useState("5500");
+  const [newDishMediumNaira, setNewDishMediumNaira] = useState("");
+  const [newDishLargeNaira, setNewDishLargeNaira] = useState("");
+  const [newDishSpice, setNewDishSpice] = useState<"NONE" | "MILD" | "MEDIUM" | "HOT">("MEDIUM");
+  const [newDishPrepMins, setNewDishPrepMins] = useState("25");
   const [newDishDesc, setNewDishDesc] = useState("");
+  const [newDishTags, setNewDishTags] = useState("");
+  const [newDishAliases, setNewDishAliases] = useState("");
+  const [newDishFeatured, setNewDishFeatured] = useState(false);
   const [creatingDish, setCreatingDish] = useState(false);
+  const [menuError, setMenuError] = useState<string | null>(null);
+  const [editingDish, setEditingDish] = useState<StoreMenuItem | null>(null);
 
   // Create zone form state
   const [newZoneName, setNewZoneName] = useState("");
@@ -167,34 +184,66 @@ export function AdminDashboard({ userName }: AdminDashboardProps) {
     e.preventDefault();
     if (!newDishCategoryId) return;
     setCreatingDish(true);
+    setMenuError(null);
     try {
+      const payload = buildDishPayload({
+        categoryId: newDishCategoryId,
+        name: newDishName,
+        description: newDishDesc,
+        imageUrl: newDishImageUrl,
+        smallNaira: newDishSmallNaira,
+        mediumNaira: newDishMediumNaira,
+        largeNaira: newDishLargeNaira,
+        spiceLevel: newDishSpice,
+        prepTimeMins: newDishPrepMins,
+        dietaryTagsText: newDishTags,
+        aliasesText: newDishAliases,
+        isFeatured: newDishFeatured,
+        isAvailable: true,
+      });
+
       const res = await fetch("/api/admin/menu", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          categoryId: newDishCategoryId,
-          name: newDishName,
-          description: newDishDesc,
-          basePriceKobo: Math.round(Number(newDishPriceNaira || 0) * 100),
-          spiceLevel: newDishSpice,
-          isAvailable: true,
-        }),
+        body: JSON.stringify(payload),
       });
-      if (res.ok) {
-        setNewDishName("");
-        setNewDishDesc("");
-        await loadAll();
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        issues?: Array<{ message: string }>;
+      };
+
+      if (!res.ok || !data.ok) {
+        setMenuError(data.issues?.[0]?.message ?? data.error ?? "Failed to create dish.");
+        return;
       }
+
+      setNewDishName("");
+      setNewDishDesc("");
+      setNewDishMediumNaira("");
+      setNewDishLargeNaira("");
+      setNewDishTags("");
+      setNewDishAliases("");
+      setNewDishFeatured(false);
+      setNewDishImageUrl(DEFAULT_DISH_IMAGE_URL);
+      await loadAll();
     } finally {
       setCreatingDish(false);
     }
   };
 
   const handleDeleteDish = async (id: string) => {
+    setMenuError(null);
     const res = await fetch(`/api/admin/menu/${id}`, { method: "DELETE" });
-    if (res.ok) {
-      setMenuItems((prev) => prev.filter((item) => item.id !== id));
+    const data = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      error?: string;
+    };
+    if (!res.ok || !data.ok) {
+      setMenuError(data.error ?? "Could not delete dish.");
+      return;
     }
+    setMenuItems((prev) => prev.filter((item) => item.id !== id));
   };
 
   const handleUpdateZone = async (
@@ -442,8 +491,15 @@ export function AdminDashboard({ userName }: AdminDashboardProps) {
               </CardHeader>
               <CardContent>
                 <form onSubmit={handleCreateDish} className="space-y-3">
+                  <DishImageField
+                    idPrefix="new-dish"
+                    imageUrl={newDishImageUrl}
+                    onChange={setNewDishImageUrl}
+                    onError={setMenuError}
+                  />
+
                   <div className="space-y-1">
-                    <Label htmlFor="dish-name">Dish Name</Label>
+                    <Label htmlFor="dish-name">Dish / Drink Name</Label>
                     <Input
                       id="dish-name"
                       required
@@ -467,24 +523,65 @@ export function AdminDashboard({ userName }: AdminDashboardProps) {
                       ))}
                     </select>
                   </div>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="space-y-1">
-                      <Label htmlFor="dish-price">Price (₦ NGN)</Label>
-                      <Input
-                        id="dish-price"
-                        type="number"
-                        min={100}
-                        required
-                        value={newDishPriceNaira}
-                        onChange={(e) => setNewDishPriceNaira(e.target.value)}
-                      />
+
+                  <div className="rounded-xl border border-border bg-secondary/40 p-3 space-y-2">
+                    <p className="text-xs font-semibold text-brand-emerald">
+                      Size Prices (₦ NGN)
+                    </p>
+                    <div className="grid grid-cols-3 gap-2">
+                      <div className="space-y-1">
+                        <Label htmlFor="dish-price-small" className="text-[11px]">
+                          Small / Base *
+                        </Label>
+                        <Input
+                          id="dish-price-small"
+                          type="number"
+                          min={100}
+                          required
+                          value={newDishSmallNaira}
+                          onChange={(e) => setNewDishSmallNaira(e.target.value)}
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <Label htmlFor="dish-price-medium" className="text-[11px]">
+                          Medium (opt.)
+                        </Label>
+                        <Input
+                          id="dish-price-medium"
+                          type="number"
+                          min={100}
+                          placeholder="—"
+                          value={newDishMediumNaira}
+                          onChange={(e) => setNewDishMediumNaira(e.target.value)}
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <Label htmlFor="dish-price-large" className="text-[11px]">
+                          Large (opt.)
+                        </Label>
+                        <Input
+                          id="dish-price-large"
+                          type="number"
+                          min={100}
+                          placeholder="—"
+                          value={newDishLargeNaira}
+                          onChange={(e) => setNewDishLargeNaira(e.target.value)}
+                        />
+                      </div>
                     </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-1">
                       <Label htmlFor="dish-spice">Spice Level</Label>
                       <select
                         id="dish-spice"
                         value={newDishSpice}
-                        onChange={(e) => setNewDishSpice(e.target.value)}
+                        onChange={(e) =>
+                          setNewDishSpice(
+                            e.target.value as "NONE" | "MILD" | "MEDIUM" | "HOT"
+                          )
+                        }
                         className="h-10 w-full rounded-lg border border-input bg-card px-3 text-sm"
                       >
                         <option value="NONE">None</option>
@@ -492,6 +589,18 @@ export function AdminDashboard({ userName }: AdminDashboardProps) {
                         <option value="MEDIUM">Medium</option>
                         <option value="HOT">Hot</option>
                       </select>
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="dish-prep">Prep Mins</Label>
+                      <Input
+                        id="dish-prep"
+                        type="number"
+                        min={1}
+                        max={180}
+                        required
+                        value={newDishPrepMins}
+                        onChange={(e) => setNewDishPrepMins(e.target.value)}
+                      />
                     </div>
                   </div>
                   <div className="space-y-1">
@@ -504,6 +613,47 @@ export function AdminDashboard({ userName }: AdminDashboardProps) {
                       placeholder="Fresh point-and-kill catfish simmered with uziza & ehuru."
                     />
                   </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="space-y-1">
+                      <Label htmlFor="dish-tags" className="text-xs">
+                        Dietary Tags
+                      </Label>
+                      <Input
+                        id="dish-tags"
+                        value={newDishTags}
+                        onChange={(e) => setNewDishTags(e.target.value)}
+                        placeholder="halal, signature"
+                        className="h-9 text-xs"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="dish-aliases" className="text-xs">
+                        Voice Aliases
+                      </Label>
+                      <Input
+                        id="dish-aliases"
+                        value={newDishAliases}
+                        onChange={(e) => setNewDishAliases(e.target.value)}
+                        placeholder="catfish, pepper soup"
+                        className="h-9 text-xs"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 pt-1">
+                    <Switch
+                      id="dish-featured"
+                      checked={newDishFeatured}
+                      onCheckedChange={setNewDishFeatured}
+                    />
+                    <Label htmlFor="dish-featured" className="text-xs font-medium">
+                      Mark as Signature / Featured dish
+                    </Label>
+                  </div>
+                  {menuError && (
+                    <p className="rounded-lg bg-destructive/10 px-3 py-2 text-xs font-medium text-destructive">
+                      {menuError}
+                    </p>
+                  )}
                   <Button
                     type="submit"
                     variant="gold"
@@ -521,60 +671,108 @@ export function AdminDashboard({ userName }: AdminDashboardProps) {
                 <CardTitle className="flex items-center justify-between text-lg text-brand-emerald">
                   <span>Live Menu &amp; 86 Stock Switches ({menuItems.length})</span>
                   <span className="font-sans text-xs font-normal text-muted-foreground">
-                    Toggling off immediately prevents Voice AI &amp; Web orders
+                    Edit images, prices, or toggle stock live
                   </span>
                 </CardTitle>
               </CardHeader>
               <CardContent className="divide-y divide-border">
-                {menuItems.map((dish) => (
-                  <div
-                    key={dish.id}
-                    className="flex flex-wrap items-center justify-between gap-4 py-3.5"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <p className="font-semibold text-brand-emerald">
-                          {dish.name}
-                        </p>
-                        <Badge variant={dish.isAvailable ? "success" : "destructive"}>
-                          {dish.isAvailable ? "In Stock" : "86'd"}
-                        </Badge>
-                      </div>
-                      <p className="text-xs text-muted-foreground">
-                        {dish.category.name} ·{" "}
-                        <span className="font-mono">
-                          {formatNaira(dish.basePriceKobo)}
-                        </span>
-                      </p>
-                    </div>
-
-                    <div className="flex items-center gap-4">
-                      <div className="flex items-center gap-2">
-                        <Switch
-                          checked={dish.isAvailable}
-                          onCheckedChange={() => void toggleDish86(dish)}
-                          aria-label={`Toggle availability for ${dish.name}`}
+                {menuItems.map((dish) => {
+                  const sizes = extractDishSizePrices(dish);
+                  return (
+                    <div
+                      key={dish.id}
+                      className="flex flex-wrap items-center justify-between gap-4 py-3.5"
+                    >
+                      <div className="flex min-w-0 flex-1 items-center gap-3">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={dish.imageUrl}
+                          alt={dish.name}
+                          className="h-12 w-12 shrink-0 rounded-xl border border-border object-cover bg-secondary"
                         />
-                        <span className="text-xs font-medium">
-                          {dish.isAvailable ? "Available" : "Out of Stock"}
-                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="font-semibold text-brand-emerald">
+                              {dish.name}
+                            </p>
+                            <Badge variant={dish.isAvailable ? "success" : "destructive"}>
+                              {dish.isAvailable ? "In Stock" : "86'd"}
+                            </Badge>
+                            {dish.isFeatured && (
+                              <Badge variant="gold">Featured</Badge>
+                            )}
+                          </div>
+                          <p className="text-xs text-muted-foreground">
+                            {dish.category.name} · {dish.prepTimeMins}m ·{" "}
+                            <span className="font-mono">
+                              {sizes.mediumNaira || sizes.largeNaira
+                                ? [
+                                    `S ₦${Number(sizes.smallNaira).toLocaleString("en-NG")}`,
+                                    sizes.mediumNaira
+                                      ? `M ₦${Number(sizes.mediumNaira).toLocaleString("en-NG")}`
+                                      : null,
+                                    sizes.largeNaira
+                                      ? `L ₦${Number(sizes.largeNaira).toLocaleString("en-NG")}`
+                                      : null,
+                                  ]
+                                    .filter(Boolean)
+                                    .join(" · ")
+                                : formatNaira(dish.basePriceKobo)}
+                            </span>
+                          </p>
+                        </div>
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={() => void handleDeleteDish(dish.id)}
-                        aria-label={`Delete ${dish.name}`}
-                        className="rounded-lg p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
+                      <div className="flex items-center gap-3">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setEditingDish(dish)}
+                          className="h-8 rounded-full px-3 text-xs"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                          Edit
+                        </Button>
+
+                        <div className="flex items-center gap-2">
+                          <Switch
+                            checked={dish.isAvailable}
+                            onCheckedChange={() => void toggleDish86(dish)}
+                            aria-label={`Toggle availability for ${dish.name}`}
+                          />
+                          <span className="text-xs font-medium">
+                            {dish.isAvailable ? "Available" : "Out of Stock"}
+                          </span>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteDish(dish.id)}
+                          aria-label={`Delete ${dish.name}`}
+                          className="rounded-lg p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </CardContent>
             </Card>
           </div>
         )}
+
+        <DishEditorDialog
+          dish={editingDish}
+          categories={categories}
+          onClose={() => setEditingDish(null)}
+          onSaved={(updatedItem) => {
+            setMenuItems((prev) =>
+              prev.map((d) => (d.id === updatedItem.id ? updatedItem : d))
+            );
+          }}
+        />
 
         {/* Tab 2: Delivery Zones */}
         {activeTab === "zones" && (

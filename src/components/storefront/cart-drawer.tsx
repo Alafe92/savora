@@ -102,6 +102,7 @@ export function CartDrawer() {
                           src={item.imageUrl}
                           alt={item.name}
                           fill
+                          unoptimized={!item.imageUrl.includes("unsplash.com")}
                           sizes="64px"
                           className="object-cover"
                         />

@@ -245,6 +245,7 @@ export function MenuSection({ categories, items }: MenuSectionProps) {
                       src={dish.imageUrl}
                       alt={dish.name}
                       fill
+                      unoptimized={!dish.imageUrl.includes("unsplash.com")}
                       sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
                       className={cn(
                         "savora-photo-zoom object-cover",
