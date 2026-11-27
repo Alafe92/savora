@@ -71,6 +71,7 @@ export function OrderTracker({ initialOrder, paystackMockRef }: OrderTrackerProp
   const [order, setOrder] = useState<TrackedOrderPayload>(initialOrder);
   const [liveConnected, setLiveConnected] = useState(false);
   const [verifyingMock, setVerifyingMock] = useState(false);
+  const [paymentError, setPaymentError] = useState<string | null>(null);
 
   useEffect(() => {
     const source = new EventSource(
@@ -113,19 +114,76 @@ export function OrderTracker({ initialOrder, paystackMockRef }: OrderTrackerProp
     }
   };
 
-  const handleSimulatePaystackSuccess = async () => {
-    const ref = paystackMockRef ?? order.paystackRef;
-    if (!ref) return;
+  const handleCompletePayment = async () => {
     setVerifyingMock(true);
+    setPaymentError(null);
     try {
-      const res = await fetch("/api/payments/paystack/verify", {
+      const ref = paystackMockRef ?? order.paystackRef;
+      if (ref) {
+        const res = await fetch("/api/payments/paystack/verify", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ reference: ref }),
+        });
+        const verifyPayload = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          verified?: boolean;
+          error?: string;
+        };
+        if (res.ok && verifyPayload.ok && verifyPayload.verified) {
+          await handleManualRefresh();
+          return;
+        }
+        // If not a 402 "unpaid yet" status, surface the specific error unless we can initialize checkout
+        if (res.status !== 402 && res.status !== 404) {
+          setPaymentError(
+            verifyPayload.error ?? "Unable to verify payment right now."
+          );
+          return;
+        }
+      }
+
+      // Initialize Paystack checkout (or fresh mock ref) and proceed
+      const initRes = await fetch("/api/payments/paystack/initialize", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ reference: ref }),
+        body: JSON.stringify({ orderCode: order.orderCode }),
       });
-      if (res.ok) {
-        await handleManualRefresh();
+      const initData = (await initRes.json().catch(() => ({}))) as {
+        ok?: boolean;
+        reference?: string;
+        authorizationUrl?: string;
+        isMockMode?: boolean;
+        error?: string;
+      };
+
+      if (!initRes.ok || !initData.ok) {
+        setPaymentError(
+          initData.error ?? "Unable to start payment checkout. Please try again."
+        );
+        return;
       }
+
+      if (!initData.isMockMode && initData.authorizationUrl) {
+        window.location.href = initData.authorizationUrl;
+        return;
+      }
+
+      if (initData.reference) {
+        const mockVerifyRes = await fetch("/api/payments/paystack/verify", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ reference: initData.reference }),
+        });
+        if (mockVerifyRes.ok) {
+          await handleManualRefresh();
+          return;
+        }
+      }
+
+      setPaymentError("Payment could not be completed. Please try again.");
+    } catch {
+      setPaymentError("Network error while verifying payment. Please try again.");
     } finally {
       setVerifyingMock(false);
     }
@@ -185,31 +243,41 @@ export function OrderTracker({ initialOrder, paystackMockRef }: OrderTrackerProp
         </div>
       </div>
 
-      {/* Local Paystack Mock Payment Banner (when PAYSTACK_SECRET_KEY is not configured) */}
-      {(paystackMockRef || order.paymentStatus === "PENDING") &&
+      {/* Online Payment Banner (Paystack Checkout or Local Mock Verification) */}
+      {(paystackMockRef ||
+        order.paymentStatus === "PENDING" ||
+        order.paymentMethod === "PAYSTACK_ONLINE" ||
+        order.paymentMethod === "STRIPE_ONLINE") &&
         order.paymentStatus !== "PAID" &&
-        order.paystackRef && (
-          <div className="flex flex-col items-start justify-between gap-4 rounded-2xl border border-brand-gold/40 bg-brand-gold/10 p-5 sm:flex-row sm:items-center">
-            <div className="flex items-start gap-3">
-              <CreditCard className="mt-0.5 h-5 w-5 text-brand-gold" />
-              <div>
-                <p className="font-semibold text-brand-emerald">
-                  Complete Online Payment ({order.displayTotal})
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  Reference: <span className="font-mono">{order.paystackRef}</span>
-                </p>
+        order.status !== "CANCELLED" && (
+          <div className="space-y-2 rounded-2xl border border-brand-gold/40 bg-brand-gold/10 p-5">
+            <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
+              <div className="flex items-start gap-3">
+                <CreditCard className="mt-0.5 h-5 w-5 text-brand-gold" />
+                <div>
+                  <p className="font-semibold text-brand-emerald">
+                    Complete Online Payment ({order.displayTotal})
+                  </p>
+                  {order.paystackRef && (
+                    <p className="text-xs text-muted-foreground">
+                      Reference: <span className="font-mono">{order.paystackRef}</span>
+                    </p>
+                  )}
+                </div>
               </div>
+              <Button
+                type="button"
+                variant="gold"
+                disabled={verifyingMock}
+                onClick={() => void handleCompletePayment()}
+                className="rounded-full"
+              >
+                {verifyingMock ? "Processing..." : "Verify / Complete Payment"}
+              </Button>
             </div>
-            <Button
-              type="button"
-              variant="gold"
-              disabled={verifyingMock}
-              onClick={() => void handleSimulatePaystackSuccess()}
-              className="rounded-full"
-            >
-              {verifyingMock ? "Verifying..." : "Verify / Complete Payment"}
-            </Button>
+            {paymentError && (
+              <p className="text-xs font-medium text-destructive">{paymentError}</p>
+            )}
           </div>
         )}
 

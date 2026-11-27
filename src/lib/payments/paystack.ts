@@ -36,7 +36,7 @@ export async function initializePaystackTransaction(
   const reference = `${brandConfig.codes.orderPrefix}-${input.orderCode}-${crypto
     .randomBytes(3)
     .toString("hex")}`;
-  const secretKey = process.env.PAYSTACK_SECRET_KEY;
+  const secretKey = process.env.PAYSTACK_SECRET_KEY?.trim();
   const appUrl =
     process.env.NEXT_PUBLIC_APP_URL ??
     (process.env.VERCEL_URL
@@ -113,7 +113,7 @@ export async function verifyPaystackTransaction(
   reference: string,
   expectedAmountKobo?: number
 ): Promise<VerifyPaystackResult> {
-  const secretKey = process.env.PAYSTACK_SECRET_KEY;
+  const secretKey = process.env.PAYSTACK_SECRET_KEY?.trim();
 
   if (!secretKey) {
     return {
@@ -136,6 +136,17 @@ export async function verifyPaystackTransaction(
       cache: "no-store",
     }
   );
+
+  if (response.status === 400 || response.status === 404) {
+    return {
+      verified: false,
+      reference,
+      amountKobo: 0,
+      status: "not_paid",
+      channel: null,
+      isMockMode: false,
+    };
+  }
 
   if (!response.ok) {
     const errorText = await response.text();
@@ -184,7 +195,7 @@ export function verifyPaystackWebhookSignature(
   rawBody: string,
   signatureHeader: string | null
 ): boolean {
-  const secretKey = process.env.PAYSTACK_SECRET_KEY;
+  const secretKey = process.env.PAYSTACK_SECRET_KEY?.trim();
   if (!secretKey || !signatureHeader) return false;
 
   const expectedHash = crypto
