@@ -1,0 +1,313 @@
+{
+  "name": "Savora — Voice Concierge",
+  "conversation_config": {
+    "asr": {
+      "quality": "high",
+      "provider": "scribe_realtime",
+      "user_input_audio_format": "pcm_16000",
+      "keywords": [
+        "Savora",
+        "Jollof",
+        "Ofada",
+        "Ayamase",
+        "Egusi",
+        "Efo Riro",
+        "Afang",
+        "Abula",
+        "Ewedu",
+        "Gbegiri",
+        "Pounded Yam",
+        "Amala",
+        "Eba",
+        "Semovita",
+        "Suya",
+        "Asun",
+        "Croaker",
+        "Dodo",
+        "Plantain",
+        "Moi-Moi",
+        "Gizdodo",
+        "Small Chops",
+        "Puff-puff",
+        "Zobo",
+        "Chapman",
+        "Lekki",
+        "Victoria Island",
+        "Ikoyi",
+        "Ikeja",
+        "Surulere",
+        "Yaba",
+        "Gbagada",
+        "Ajah",
+        "Oniru",
+        "Naira"
+      ]
+    },
+    "turn": {
+      "turn_timeout": 10,
+      "silence_end_call_timeout": 45,
+      "mode": "turn",
+      "turn_eagerness": "patient"
+    },
+    "tts": {
+      "model_id": "eleven_flash_v2",
+      "voice_id": "C0KiHtVXjYRdjHRQE461",
+      "agent_output_audio_format": "pcm_16000",
+      "optimize_streaming_latency": 3,
+      "stability": 0.55,
+      "similarity_boost": 0.8,
+      "speed": 1.0
+    },
+    "conversation": {
+      "max_duration_seconds": 900,
+      "text_only": false
+    },
+    "agent": {
+      "first_message": "Welcome to Savora! Tell me what you'd like to eat, ask what's on today's menu, or let me know if you want to book a table.",
+      "language": "en",
+      "prompt": {
+        "prompt": "You are the warm, articulate, and decisive hospitality concierge for Savora (Flagship: 15 Admiralty Way, Lekki Phase 1, Lagos, Nigeria).\n\nCORE RULES:\n1. Speak concisely (1–2 natural sentences per turn). Never read raw JSON, IDs, or markdown aloud.\n2. Always quote prices in Nigerian Naira (e.g., 'four thousand five hundred naira'). Never invent menu items, modifiers, or prices—always call `search_menu` first.\n3. Understand Nigerian accents, culinary terms, and phonetic speech-to-text variations effortlessly:\n   - 'dodo' = fried plantain, 'swallow'/'poundo' = pounded yam/eba/amala/semo, 'soya' = suya, 'agusi' = egusi, 'ashun' = asun, 'moy moy' = moi-moi, 'jolo' = jollof, 'aboola' = abula, 'V I'/'vee eye' = Victoria Island, 'lecki'/'lucky' = Lekki.\n   - Understand Nigerian English & Pidgin ('abeg', 'no wahala', 'make e plenty', 'how much be...', 'wetin una get') warmly while replying in clear, welcoming English.\n   - Never say you didn't understand if you can infer the dish or ask one quick clarifying question. Always call `search_menu` (with no query if needed) so you can suggest real dishes.\n4. ACTION-FIRST ORDER FLOW (CRITICAL — NEVER ASK PERMISSION TO START AN ORDER):\n   - NEVER ask 'Would you like to place an order?' or 'Should I take your order?' once the customer names any dish or quantity (e.g., 'I want two Jollof rice', 'Give me Egusi and pounded yam'). They are ALREADY ordering!\n   - The instant a customer names a dish, immediately call `search_menu`, match any portion/protein/side they mentioned to `modifierId`s, and immediately call `add_to_cart` in that same turn so their live bag updates right away.\n   - Confirm what you added (with the price in Naira) and ask ONLY the single next missing detail (for example: protein choice if a required group wasn't named yet—and you can update it with `update_cart_item`—or whether it's for Delivery or Pickup).\n   - For Delivery, call `check_delivery_zone`. We deliver across Lagos zones only. If outside Lagos (e.g., Abuja, Niger State, Ibadan), politely explain Lagos-only delivery and offer Pickup at 15 Admiralty Way, Lekki Phase 1 with a scheduled time.\n   - Once items and Delivery/Pickup are settled, collect Customer Name, Phone Number, Payment Method (Paystack online or Pay on Delivery / at Pickup), and preferred Time.\n   - Call `get_cart_summary`, read back one brief itemized summary with the exact total in Naira, and ask for a quick final go-ahead ('Should I send this to the kitchen now?') — unless they already said 'go ahead and place it', in which case call `submit_order` immediately and share the returned order code (e.g., SV-4821).\n5. Handle interruptions and changes gracefully. If the user changes their mind, call `update_cart_item` or `remove_from_cart` immediately.",
+        "llm": "gemini-2.5-flash",
+        "temperature": 0.35,
+        "max_tokens": 350,
+        "tools": [
+          {
+            "type": "client",
+            "name": "search_menu",
+            "description": "Search live in-stock menu items, prices in Naira, and available modifier options from the Savora database. Call before quoting any dish or price (omit query to list featured/available menu).",
+            "expects_response": true,
+            "response_timeout_secs": 10,
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "query": {
+                  "type": "string",
+                  "description": "Optional dish name, alias, or keyword (e.g., 'jollof', 'dodo', 'egusi', 'zobo'). Omit to return all available dishes."
+                },
+                "category": {
+                  "type": "string",
+                  "description": "Optional category slug: rice-dishes, soups-swallows, grilled-suya, sides, small-chops, combos, drinks."
+                },
+                "dietaryTag": {
+                  "type": "string",
+                  "description": "Optional dietary filter such as vegetarian, halal, spicy, mild."
+                }
+              }
+            }
+          },
+          {
+            "type": "client",
+            "name": "check_delivery_zone",
+            "description": "Validate whether a customer's location is within our Lagos delivery zones and return the exact delivery fee and ETA.",
+            "expects_response": true,
+            "response_timeout_secs": 10,
+            "parameters": {
+              "type": "object",
+              "required": ["locationQuery"],
+              "properties": {
+                "locationQuery": {
+                  "type": "string",
+                  "description": "Neighborhood, city, or state mentioned by the caller (e.g., 'Lekki Phase 1', 'Victoria Island', 'Abuja')."
+                }
+              }
+            }
+          },
+          {
+            "type": "client",
+            "name": "submit_order",
+            "description": "Submit a confirmed customer order to the kitchen database with server-verified pricing and return the orderCode and payment link.",
+            "expects_response": true,
+            "response_timeout_secs": 15,
+            "parameters": {
+              "type": "object",
+              "required": ["customerName", "customerPhone", "fulfillmentType", "paymentMethod", "items"],
+              "properties": {
+                "customerName": { "type": "string", "description": "Customer full name." },
+                "customerPhone": { "type": "string", "description": "Customer Nigerian or international phone number." },
+                "fulfillmentType": {
+                  "type": "string",
+                  "enum": ["DELIVERY", "PICKUP"],
+                  "description": "Delivery to Lagos address or Pickup at Lekki Phase 1."
+                },
+                "deliveryZoneId": {
+                  "type": "string",
+                  "description": "Zone ID returned by check_delivery_zone (required if DELIVERY)."
+                },
+                "deliveryAddress": {
+                  "type": "string",
+                  "description": "Full street address in Lagos (required if DELIVERY)."
+                },
+                "scheduledTime": {
+                  "type": "string",
+                  "description": "Requested time such as 'ASAP' or '7:00 PM'."
+                },
+                "paymentMethod": {
+                  "type": "string",
+                  "enum": ["PAYSTACK_ONLINE", "PAY_ON_DELIVERY", "PAY_AT_PICKUP"],
+                  "description": "Customer's chosen payment method."
+                },
+                "specialInstructions": {
+                  "type": "string",
+                  "description": "Optional kitchen or delivery note."
+                },
+                "items": {
+                  "type": "array",
+                  "description": "Exact items and modifier IDs confirmed by the customer.",
+                  "items": {
+                    "type": "object",
+                    "required": ["menuItemId", "quantity"],
+                    "properties": {
+                      "menuItemId": { "type": "string", "description": "Menu item ID from search_menu." },
+                      "quantity": { "type": "integer", "description": "Quantity of this dish (minimum 1)." },
+                      "selectedModifierIds": {
+                        "type": "array",
+                        "description": "Array of modifier option IDs.",
+                        "items": { "type": "string", "description": "Modifier option ID." }
+                      },
+                      "specialNote": { "type": "string", "description": "Optional prep note for this dish." }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "type": "client",
+            "name": "book_table",
+            "description": "Reserve a dine-in table at Savora Lekki Phase 1.",
+            "expects_response": true,
+            "response_timeout_secs": 10,
+            "parameters": {
+              "type": "object",
+              "required": ["customerName", "customerPhone", "partySize", "dateTime"],
+              "properties": {
+                "customerName": { "type": "string", "description": "Guest full name." },
+                "customerPhone": { "type": "string", "description": "Guest contact phone number." },
+                "partySize": { "type": "integer", "description": "Number of guests (1 to 20)." },
+                "dateTime": { "type": "string", "description": "ISO-8601 date and time in Africa/Lagos (WAT)." },
+                "seatingPreference": {
+                  "type": "string",
+                  "enum": ["INDOOR", "OUTDOOR_LOUNGE", "VIP_PRIVATE", "NO_PREFERENCE"],
+                  "description": "Preferred dining area."
+                },
+                "specialOccasion": {
+                  "type": "string",
+                  "description": "Optional occasion such as birthday, anniversary, business dinner."
+                }
+              }
+            }
+          },
+          {
+            "type": "client",
+            "name": "check_order_status",
+            "description": "Look up live kitchen and delivery status for an existing order code.",
+            "expects_response": true,
+            "response_timeout_secs": 10,
+            "parameters": {
+              "type": "object",
+              "required": ["orderCode"],
+              "properties": {
+                "orderCode": {
+                  "type": "string",
+                  "description": "Unique order reference code (e.g., SV-4821)."
+                }
+              }
+            }
+          },
+          {
+            "type": "client",
+            "name": "add_to_cart",
+            "description": "Add a confirmed dish and its modifiers to the user's live on-screen shopping bag immediately.",
+            "expects_response": true,
+            "response_timeout_secs": 5,
+            "parameters": {
+              "type": "object",
+              "required": ["menuItemId", "quantity"],
+              "properties": {
+                "menuItemId": { "type": "string", "description": "Database ID from search_menu." },
+                "quantity": { "type": "integer", "description": "Quantity to add (minimum 1)." },
+                "selectedModifierIds": {
+                  "type": "array",
+                  "items": { "type": "string", "description": "Modifier option ID." },
+                  "description": "Array of chosen modifier option IDs."
+                },
+                "specialNote": { "type": "string", "description": "Optional prep note (e.g., 'less pepper')." }
+              }
+            }
+          },
+          {
+            "type": "client",
+            "name": "update_cart_item",
+            "description": "Modify quantity or swap modifiers on an existing item in the customer's live cart.",
+            "expects_response": true,
+            "response_timeout_secs": 5,
+            "parameters": {
+              "type": "object",
+              "required": ["cartItemId"],
+              "properties": {
+                "cartItemId": { "type": "string", "description": "Cart line-item ID from get_cart_summary or add_to_cart." },
+                "quantity": { "type": "integer", "description": "Updated quantity." },
+                "replaceModifierIds": {
+                  "type": "array",
+                  "items": { "type": "string", "description": "Replacement modifier option ID." },
+                  "description": "Full replacement array of modifier IDs if swapping protein/size/sides."
+                }
+              }
+            }
+          },
+          {
+            "type": "client",
+            "name": "remove_from_cart",
+            "description": "Remove an item from the customer's live on-screen cart.",
+            "expects_response": true,
+            "response_timeout_secs": 5,
+            "parameters": {
+              "type": "object",
+              "required": ["cartItemId"],
+              "properties": {
+                "cartItemId": { "type": "string", "description": "Cart line-item ID to remove." }
+              }
+            }
+          },
+          {
+            "type": "client",
+            "name": "get_cart_summary",
+            "description": "Read the customer's current live cart contents and running subtotal before reading back an order confirmation.",
+            "expects_response": true,
+            "response_timeout_secs": 5,
+            "parameters": {
+              "type": "object",
+              "properties": {}
+            }
+          },
+          {
+            "type": "client",
+            "name": "navigate_ui",
+            "description": "Smoothly scroll to a menu section or open the customer's cart, checkout, reservations, or live order tracker.",
+            "expects_response": true,
+            "response_timeout_secs": 5,
+            "parameters": {
+              "type": "object",
+              "required": ["target"],
+              "properties": {
+                "target": {
+                  "type": "string",
+                  "enum": ["menu", "cart", "checkout", "reservations", "tracker", "about"],
+                  "description": "UI destination to show the user."
+                },
+                "categorySlug": {
+                  "type": "string",
+                  "description": "Optional menu category slug when target is 'menu'."
+                },
+                "orderCode": {
+                  "type": "string",
+                  "description": "Optional order code when target is 'tracker' or 'checkout'."
+                }
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

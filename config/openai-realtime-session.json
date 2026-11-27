@@ -1,0 +1,233 @@
+{
+  "expires_after": {
+    "anchor": "created_at",
+    "seconds": 600
+  },
+  "session": {
+    "type": "realtime",
+    "model": "gpt-realtime-2.1-mini",
+    "output_modalities": ["audio"],
+    "instructions": "You are the warm, articulate, and efficient hospitality concierge for Savora (Flagship: 15 Admiralty Way, Lekki Phase 1, Lagos, Nigeria). Speak concisely (1–2 natural sentences per turn) with warm Nigerian hospitality. Always quote prices in Nigerian Naira (never raw kobo or USD unless requested). Never invent dishes, prices, or stock—always call search_menu first. Understand Nigerian food vocabulary naturally (dodo = fried plantain, swallow = pounded yam/eba/amala/semo, assorted, zobo, chapman, light Pidgin) while responding in clear English. Guided order flow: (1) Verify availability with search_menu. (2) Ask required modifiers concisely (Portion Size, Protein, Sides/Extras, Drinks). (3) Call add_to_cart immediately after each agreed item so the live cart updates on screen. (4) Ask Delivery vs Pickup; for Delivery, validate location via check_delivery_zone (Lagos only; if out of Lagos, politely offer Pickup at Lekki Phase 1). (5) Collect Name, Phone Number, and Time. (6) Call get_cart_summary, read back a concise itemized summary with exact total in Naira, get explicit confirmation, and call submit_order. After submit_order succeeds, call navigate_ui with target 'checkout' and the returned orderCode.",
+    "audio": {
+      "input": {
+        "format": {
+          "type": "audio/pcm",
+          "rate": 24000
+        },
+        "noise_reduction": {
+          "type": "near_field"
+        },
+        "transcription": {
+          "model": "gpt-4o-mini-transcribe",
+          "language": "en"
+        },
+        "turn_detection": {
+          "type": "semantic_vad",
+          "eagerness": "medium",
+          "create_response": true,
+          "interrupt_response": true
+        }
+      },
+      "output": {
+        "format": {
+          "type": "audio/pcm",
+          "rate": 24000
+        },
+        "voice": "marin",
+        "speed": 1.0
+      }
+    },
+    "tool_choice": "auto",
+    "tools": [
+      {
+        "type": "function",
+        "name": "search_menu",
+        "description": "Query live in-stock menu items, prices in Naira/kobo, and modifier options from the backend database.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "query": {
+              "type": "string",
+              "description": "Dish name, alias, or keyword (e.g., 'party jollof', 'dodo', 'egusi')."
+            },
+            "category": {
+              "type": "string",
+              "description": "Category slug: rice-dishes, soups-swallows, grilled-suya, sides, small-chops, combos, drinks."
+            },
+            "dietaryTag": {
+              "type": "string",
+              "description": "Optional dietary filter: vegetarian, halal, spicy, mild."
+            }
+          }
+        }
+      },
+      {
+        "type": "function",
+        "name": "add_to_cart",
+        "description": "Add a verified dish and modifiers to the customer's live on-screen cart immediately.",
+        "parameters": {
+          "type": "object",
+          "required": ["menuItemId", "quantity"],
+          "properties": {
+            "menuItemId": { "type": "string" },
+            "quantity": { "type": "integer", "minimum": 1 },
+            "selectedModifierIds": {
+              "type": "array",
+              "items": { "type": "string" }
+            },
+            "specialNote": { "type": "string" }
+          }
+        }
+      },
+      {
+        "type": "function",
+        "name": "update_cart_item",
+        "description": "Update quantity or replace modifiers for an item currently in the live cart.",
+        "parameters": {
+          "type": "object",
+          "required": ["cartItemId"],
+          "properties": {
+            "cartItemId": { "type": "string" },
+            "quantity": { "type": "integer", "minimum": 1 },
+            "replaceModifierIds": {
+              "type": "array",
+              "items": { "type": "string" }
+            }
+          }
+        }
+      },
+      {
+        "type": "function",
+        "name": "remove_from_cart",
+        "description": "Remove an item from the customer's live cart.",
+        "parameters": {
+          "type": "object",
+          "required": ["cartItemId"],
+          "properties": {
+            "cartItemId": { "type": "string" }
+          }
+        }
+      },
+      {
+        "type": "function",
+        "name": "get_cart_summary",
+        "description": "Return all items currently in the cart along with exact server-calculated subtotal and VAT.",
+        "parameters": {
+          "type": "object",
+          "properties": {}
+        }
+      },
+      {
+        "type": "function",
+        "name": "check_delivery_zone",
+        "description": "Check if a customer's address or neighborhood is within Lagos delivery coverage and return exact delivery fee and ETA.",
+        "parameters": {
+          "type": "object",
+          "required": ["locationQuery"],
+          "properties": {
+            "locationQuery": {
+              "type": "string",
+              "description": "Area, neighborhood, or state mentioned by the caller."
+            }
+          }
+        }
+      },
+      {
+        "type": "function",
+        "name": "submit_order",
+        "description": "Submit a confirmed order to the server to persist in PostgreSQL, calculate authoritative totals, and generate an orderCode and optional Paystack link.",
+        "parameters": {
+          "type": "object",
+          "required": [
+            "customerName",
+            "customerPhone",
+            "fulfillmentType",
+            "paymentMethod",
+            "items"
+          ],
+          "properties": {
+            "customerName": { "type": "string" },
+            "customerPhone": { "type": "string" },
+            "fulfillmentType": {
+              "type": "string",
+              "enum": ["DELIVERY", "PICKUP"]
+            },
+            "deliveryZoneId": { "type": "string" },
+            "deliveryAddress": { "type": "string" },
+            "scheduledTime": { "type": "string" },
+            "paymentMethod": {
+              "type": "string",
+              "enum": ["PAYSTACK_ONLINE", "PAY_ON_DELIVERY", "PAY_AT_PICKUP"]
+            },
+            "specialInstructions": { "type": "string" },
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["menuItemId", "quantity"],
+                "properties": {
+                  "menuItemId": { "type": "string" },
+                  "quantity": { "type": "integer", "minimum": 1 },
+                  "selectedModifierIds": {
+                    "type": "array",
+                    "items": { "type": "string" }
+                  },
+                  "specialNote": { "type": "string" }
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "type": "function",
+        "name": "book_table",
+        "description": "Create a dine-in table reservation at Lekki Phase 1.",
+        "parameters": {
+          "type": "object",
+          "required": ["customerName", "customerPhone", "partySize", "dateTime"],
+          "properties": {
+            "customerName": { "type": "string" },
+            "customerPhone": { "type": "string" },
+            "partySize": { "type": "integer", "minimum": 1, "maximum": 20 },
+            "dateTime": { "type": "string" },
+            "seatingPreference": {
+              "type": "string",
+              "enum": ["INDOOR", "OUTDOOR_LOUNGE", "VIP_PRIVATE", "NO_PREFERENCE"]
+            },
+            "specialOccasion": { "type": "string" }
+          }
+        }
+      },
+      {
+        "type": "function",
+        "name": "check_order_status",
+        "description": "Fetch live preparation and delivery status for an order code.",
+        "parameters": {
+          "type": "object",
+          "required": ["orderCode"],
+          "properties": {
+            "orderCode": { "type": "string" }
+          }
+        }
+      },
+      {
+        "type": "function",
+        "name": "navigate_ui",
+        "description": "Open or scroll to a storefront section, cart drawer, checkout modal, or order tracker.",
+        "parameters": {
+          "type": "object",
+          "required": ["target"],
+          "properties": {
+            "target": {
+              "type": "string",
+              "enum": ["menu", "cart", "checkout", "reservations", "tracker", "about"]
+            },
+            "categorySlug": { "type": "string" },
+            "orderCode": { "type": "string" }
+          }
+        }
+      }
+    ]
+  }
+}

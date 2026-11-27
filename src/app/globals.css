@@ -1,0 +1,184 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@theme inline {
+  --font-sans: var(--font-plus-jakarta), ui-sans-serif, system-ui, sans-serif;
+  --font-serif: var(--font-fraunces), Georgia, serif;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  --color-brand-emerald: #0B2B26;
+  --color-brand-charcoal: #1E2422;
+  --color-brand-gold: #D98E2F;
+  --color-brand-cream: #FAF9F6;
+  --color-brand-success: #15803D;
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+:root {
+  --radius: 0.75rem;
+  --background: #FAF9F6;
+  --foreground: #1E2422;
+  --card: #FFFFFF;
+  --card-foreground: #1E2422;
+  --popover: #FFFFFF;
+  --popover-foreground: #1E2422;
+  --primary: #0B2B26;
+  --primary-foreground: #FAF9F6;
+  --secondary: #F1EFEA;
+  --secondary-foreground: #1E2422;
+  --muted: #EFECE6;
+  --muted-foreground: #5C6460;
+  --accent: #D98E2F;
+  --accent-foreground: #FFFFFF;
+  --destructive: #B91C1C;
+  --destructive-foreground: #FFFFFF;
+  --border: #E2DFD7;
+  --input: #D8D4CA;
+  --ring: #D98E2F;
+
+  --m-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --m-ease-enter: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-serif);
+  }
+}
+
+/* Taste-skill micro-interaction layer: crisp 2px card lift, 1.03 photo zoom, drawn link underline */
+@keyframes savoraHeroEnter {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.savora-hero-enter {
+  animation: savoraHeroEnter 680ms var(--m-ease-enter) both;
+}
+
+.savora-hero-enter-delayed {
+  animation: savoraHeroEnter 720ms var(--m-ease-enter) 110ms both;
+}
+
+.savora-card {
+  transition: transform 180ms var(--m-ease), border-color 180ms var(--m-ease), box-shadow 180ms var(--m-ease);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .savora-card:hover {
+    transform: translateY(-2px);
+    border-color: #C8C2B4;
+    box-shadow: 0 12px 24px -12px rgba(11, 43, 38, 0.12);
+  }
+
+  .savora-card:hover .savora-photo-zoom {
+    transform: scale(1.03);
+  }
+
+  .savora-btn:hover:not(:disabled) {
+    transform: translateY(-1px);
+  }
+}
+
+.savora-btn {
+  transition: transform 120ms var(--m-ease), background-color 150ms var(--m-ease), border-color 150ms var(--m-ease);
+}
+
+.savora-btn:active:not(:disabled) {
+  transform: translateY(1px) scale(0.985);
+}
+
+.savora-photo-zoom {
+  transition: transform 600ms var(--m-ease);
+}
+
+.savora-nav-link {
+  position: relative;
+}
+
+.savora-nav-link::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -4px;
+  height: 1.5px;
+  background-color: currentColor;
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 160ms var(--m-ease);
+}
+
+.savora-nav-link:hover::after,
+.savora-nav-link:focus-visible::after {
+  transform: scaleX(1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .savora-hero-enter,
+  .savora-hero-enter-delayed {
+    animation: none;
+  }
+  .savora-card,
+  .savora-photo-zoom,
+  .savora-btn,
+  .savora-nav-link::after {
+    transition: none;
+  }
+}
+
+@media print {
+  header,
+  footer,
+  .print\:hidden {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+}
