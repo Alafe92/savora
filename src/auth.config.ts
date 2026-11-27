@@ -1,3 +1,4 @@
+import { NextResponse } from "next/server";
 import type { NextAuthConfig } from "next-auth";
 import type { UserRole } from "@prisma/client";
 
@@ -10,6 +11,7 @@ export const authSecret =
 
 export const authConfig: NextAuthConfig = {
   secret: authSecret,
+  trustHost: true,
   pages: {
     signIn: "/login",
   },
@@ -36,12 +38,28 @@ export const authConfig: NextAuthConfig = {
       const pathname = request.nextUrl.pathname;
       const role = auth?.user?.role;
 
+      const buildSameOriginRedirect = (targetPath: string, callbackPath?: string) => {
+        const url = request.nextUrl.clone();
+        url.pathname = targetPath;
+        url.search = callbackPath
+          ? `?callbackUrl=${encodeURIComponent(callbackPath)}`
+          : "";
+        return NextResponse.redirect(url);
+      };
+
       if (pathname.startsWith("/admin")) {
-        return role === "ADMIN";
+        if (role === "ADMIN") return true;
+        if (role === "KITCHEN" || role === "STAFF") {
+          return buildSameOriginRedirect("/kitchen");
+        }
+        return buildSameOriginRedirect("/login", pathname);
       }
 
       if (pathname.startsWith("/kitchen")) {
-        return role === "ADMIN" || role === "KITCHEN" || role === "STAFF";
+        if (role === "ADMIN" || role === "KITCHEN" || role === "STAFF") {
+          return true;
+        }
+        return buildSameOriginRedirect("/login", pathname);
       }
 
       return true;
