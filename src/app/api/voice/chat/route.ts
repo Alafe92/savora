@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { brandConfig } from "@/config/brand";
 import { loadStorefrontBootstrapData } from "@/lib/data/storefront-data";
-import { checkRateLimit } from "@/lib/rate-limit";
+import { checkDistributedRateLimit, getClientIp } from "@/lib/rate-limit";
 import { checkDeliveryZone } from "@/lib/services/delivery-service";
 import { getOrderTrackingByCode } from "@/lib/services/order-service";
 import { formatNaira } from "@/lib/utils";
@@ -41,11 +41,8 @@ function extractQuantity(text: string): number {
 
 export async function POST(req: NextRequest) {
   try {
-    const ip =
-      req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
-      req.headers.get("x-real-ip") ??
-      "local";
-    const rate = checkRateLimit(`voice-chat:${ip}`, 40, 60_000);
+    const ip = getClientIp(req);
+    const rate = await checkDistributedRateLimit(`voice-chat:${ip}`, 40, 60_000);
     if (!rate.allowed) {
       return NextResponse.json(
         { ok: false, error: "Rate limit exceeded. Please pause briefly." },
@@ -257,10 +254,16 @@ export async function POST(req: NextRequest) {
       toolActivities,
     });
   } catch (error) {
+    console.error("[VOICE_CHAT_ERROR]", error);
     return NextResponse.json(
       {
         ok: false,
-        error: error instanceof Error ? error.message : "Concierge chat error",
+        error:
+          process.env.NODE_ENV === "production"
+            ? "Unable to process concierge request."
+            : error instanceof Error
+              ? error.message
+              : "Concierge chat error",
       },
       { status: 400 }
     );

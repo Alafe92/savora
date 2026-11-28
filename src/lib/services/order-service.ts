@@ -226,8 +226,14 @@ async function calculateOrderQuoteImpl(
   };
 }
 
+const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
 function generateOrderCode(): string {
-  return `${brandConfig.codes.orderPrefix}-${crypto.randomInt(1000, 9999)}`;
+  let suffix = "";
+  for (let i = 0; i < 6; i += 1) {
+    suffix += CODE_ALPHABET[crypto.randomInt(0, CODE_ALPHABET.length)];
+  }
+  return `${brandConfig.codes.orderPrefix}-${suffix}`;
 }
 
 async function generateUniqueOrderCode(): Promise<string> {

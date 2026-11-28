@@ -27,7 +27,9 @@ export default function GlobalError({
           Something went wrong at Savora
         </h1>
         <p className="text-sm text-muted-foreground">
-          {error.message || "An unexpected error occurred while loading this page."}
+          {process.env.NODE_ENV === "production"
+            ? "An unexpected error occurred while loading this page. Please try again."
+            : error.message || "An unexpected error occurred while loading this page."}
         </p>
         <div className="flex flex-wrap justify-center gap-3 pt-2">
           <Button

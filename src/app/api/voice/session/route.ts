@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { GoogleGenAI } from "@google/genai";
 import { z } from "zod";
-import { checkRateLimit } from "@/lib/rate-limit";
+import { checkDistributedRateLimit, getClientIp } from "@/lib/rate-limit";
 import { GEMINI_LIVE_MODEL } from "@/lib/voice/gemini-live-config";
 import { VOICE_SESSION_COOKIE, signVoiceSessionCookie } from "@/lib/voice/tool-handler";
 
@@ -11,16 +11,10 @@ const SessionRequestSchema = z.object({
   currency: z.enum(["NGN", "USD"]).optional(),
 });
 
-function getClientIp(req: NextRequest): string {
-  const forwarded = req.headers.get("x-forwarded-for");
-  if (forwarded) return forwarded.split(",")[0]?.trim() || "unknown";
-  return req.headers.get("x-real-ip") ?? "local";
-}
-
 export async function POST(req: NextRequest) {
   try {
     const ip = getClientIp(req);
-    const rate = checkRateLimit(`voice-session:${ip}`, 15, 60_000);
+    const rate = await checkDistributedRateLimit(`voice-session:${ip}`, 15, 60_000);
     if (!rate.allowed) {
       return NextResponse.json(
         {
@@ -90,8 +84,15 @@ export async function POST(req: NextRequest) {
 
       if (!tokenRes.ok) {
         const errText = await tokenRes.text();
+        console.error("[ELEVENLABS_TOKEN_ERROR]", tokenRes.status, errText);
         return NextResponse.json(
-          { ok: false, error: `ElevenLabs token error: ${errText}` },
+          {
+            ok: false,
+            error:
+              process.env.NODE_ENV === "production"
+                ? "Unable to initialize ElevenLabs voice session."
+                : `ElevenLabs token error: ${errText}`,
+          },
           { status: tokenRes.status }
         );
       }
@@ -161,13 +162,16 @@ export async function POST(req: NextRequest) {
       })
     );
   } catch (error) {
+    console.error("[VOICE_SESSION_ERROR]", error);
     return NextResponse.json(
       {
         ok: false,
         error:
-          error instanceof Error
-            ? error.message
-            : "Failed to create voice session",
+          process.env.NODE_ENV === "production"
+            ? "Failed to create voice session"
+            : error instanceof Error
+              ? error.message
+              : "Failed to create voice session",
       },
       { status: 500 }
     );

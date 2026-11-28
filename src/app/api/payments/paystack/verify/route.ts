@@ -3,6 +3,7 @@ import { handleApiError } from "@/lib/api-response";
 import { sendOrderStatusUpdateNotification } from "@/lib/notifications";
 import { verifyPaystackTransaction } from "@/lib/payments/paystack";
 import { prisma } from "@/lib/prisma";
+import { checkDistributedRateLimit, getClientIp } from "@/lib/rate-limit";
 import { PaystackVerifyRequestSchema } from "@/lib/validators/commerce";
 
 async function processVerification(reference: string) {
@@ -63,18 +64,17 @@ async function processVerification(reference: string) {
   });
 }
 
-export async function GET(req: NextRequest) {
-  try {
-    const reference = req.nextUrl.searchParams.get("reference") ?? "";
-    const parsed = PaystackVerifyRequestSchema.parse({ reference });
-    return processVerification(parsed.reference);
-  } catch (error) {
-    return handleApiError(error);
-  }
-}
-
 export async function POST(req: NextRequest) {
   try {
+    const ip = getClientIp(req);
+    const rate = await checkDistributedRateLimit(`paystack-verify:${ip}`, 15, 60_000);
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { ok: false, error: "Too many payment verification attempts. Please wait." },
+        { status: 429 }
+      );
+    }
+
     const body: unknown = await req.json();
     const parsed = PaystackVerifyRequestSchema.parse(body);
     return processVerification(parsed.reference);

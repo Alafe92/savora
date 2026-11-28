@@ -1,10 +1,15 @@
+import { cookies } from "next/headers";
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import {
+  VOICE_SESSION_COOKIE,
+  getVerifiedVoiceSessionId,
+} from "@/lib/voice/tool-handler";
 
 const VoiceCallLogPayloadSchema = z.object({
-  sessionId: z.string().min(4).max(120),
+  sessionId: z.string().min(4).max(120).optional(),
   provider: z.string().min(2).max(40),
   durationSecs: z.number().int().min(0).max(7200).default(0),
   transcript: z
@@ -33,6 +38,17 @@ const VoiceCallLogPayloadSchema = z.object({
 
 export async function POST(req: NextRequest) {
   try {
+    const cookieStore = await cookies();
+    const token = cookieStore.get(VOICE_SESSION_COOKIE)?.value;
+    const verifiedSessionId = getVerifiedVoiceSessionId(token);
+
+    if (!verifiedSessionId) {
+      return NextResponse.json(
+        { ok: false, error: "Unauthorized voice log request." },
+        { status: 401 }
+      );
+    }
+
     const rawBody: unknown = await req.json();
     const data = VoiceCallLogPayloadSchema.parse(rawBody);
 
@@ -46,7 +62,7 @@ export async function POST(req: NextRequest) {
     }
 
     const saved = await prisma.voiceCallLog.upsert({
-      where: { sessionId: data.sessionId },
+      where: { sessionId: verifiedSessionId },
       update: {
         durationSecs: data.durationSecs,
         transcriptJson: data.transcript as Prisma.InputJsonValue,
@@ -55,7 +71,7 @@ export async function POST(req: NextRequest) {
         ...(convertedOrderId ? { convertedOrderId } : {}),
       },
       create: {
-        sessionId: data.sessionId,
+        sessionId: verifiedSessionId,
         provider: data.provider,
         durationSecs: data.durationSecs,
         transcriptJson: data.transcript as Prisma.InputJsonValue,
@@ -67,14 +83,18 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ ok: true, id: saved.id });
   } catch (error) {
-    // Non-blocking in case local DB is not yet provisioned
+    console.error("[VOICE_LOG_ERROR]", error);
     return NextResponse.json(
       {
         ok: false,
         error:
-          error instanceof Error ? error.message : "Failed to save call log",
+          process.env.NODE_ENV === "production"
+            ? "Failed to save call log"
+            : error instanceof Error
+              ? error.message
+              : "Failed to save call log",
       },
-      { status: 200 }
+      { status: 500 }
     );
   }
 }

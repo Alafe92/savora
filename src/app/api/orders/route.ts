@@ -1,10 +1,20 @@
 import { NextRequest, NextResponse } from "next/server";
 import { handleApiError } from "@/lib/api-response";
+import { checkDistributedRateLimit, getClientIp } from "@/lib/rate-limit";
 import { createServerVerifiedOrder } from "@/lib/services/order-service";
 import { CreateOrderRequestSchema } from "@/lib/validators/commerce";
 
 export async function POST(req: NextRequest) {
   try {
+    const ip = getClientIp(req);
+    const rate = await checkDistributedRateLimit(`orders:${ip}`, 10, 60_000);
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { ok: false, error: "Too many order requests. Please wait a moment." },
+        { status: 429 }
+      );
+    }
+
     const body: unknown = await req.json();
     const input = CreateOrderRequestSchema.parse(body);
     const result = await createServerVerifiedOrder(input);

@@ -46,28 +46,35 @@ export function signVoiceSessionCookie(sessionId: string): string {
   return `${payload}.${sig}`;
 }
 
-export function verifyVoiceSessionCookie(token: string | undefined): boolean {
-  if (!token) return false;
+export function getVerifiedVoiceSessionId(
+  token: string | undefined
+): string | null {
+  if (!token) return null;
   let secret: string;
   try {
     secret = getVoiceSecret();
   } catch {
-    return false;
+    return null;
   }
 
   const parts = token.split(".");
-  if (parts.length !== 3) return false;
+  if (parts.length !== 3) return null;
 
   const [sessionId, expiresAtRaw, providedSig] = parts;
+  if (!sessionId) return null;
   const expiresAt = Number(expiresAtRaw);
-  if (!Number.isFinite(expiresAt) || Date.now() > expiresAt) return false;
+  if (!Number.isFinite(expiresAt) || Date.now() > expiresAt) return null;
 
   const expectedSig = crypto
     .createHmac("sha256", secret)
     .update(`${sessionId}.${expiresAtRaw}`)
     .digest("hex");
 
-  return timingSafeEquals(providedSig, expectedSig);
+  return timingSafeEquals(providedSig, expectedSig) ? sessionId : null;
+}
+
+export function verifyVoiceSessionCookie(token: string | undefined): boolean {
+  return getVerifiedVoiceSessionId(token) !== null;
 }
 
 async function authorizeVoiceRequest(req: NextRequest): Promise<boolean> {
@@ -122,8 +129,13 @@ export function createVoiceToolHandler<
       const result = await executor(parsed.data, req);
       return NextResponse.json(result, { status: 200 });
     } catch (error) {
+      console.error("[VOICE_TOOL_ERROR]", error);
       const message =
-        error instanceof Error ? error.message : "Unexpected tool error";
+        process.env.NODE_ENV === "production"
+          ? "Voice tool execution failed."
+          : error instanceof Error
+            ? error.message
+            : "Unexpected tool error";
       return NextResponse.json({ ok: false, error: message }, { status: 500 });
     }
   };

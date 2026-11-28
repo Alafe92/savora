@@ -5,6 +5,7 @@ import { UserRole } from "@prisma/client";
 import { z } from "zod";
 import { authConfig } from "@/auth.config";
 import { prisma } from "@/lib/prisma";
+import { checkDistributedRateLimit } from "@/lib/rate-limit";
 
 const CredentialsSchema = z.object({
   email: z.string().trim().email(),
@@ -38,6 +39,15 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
 
         const email = parsed.data.email.toLowerCase();
         const password = parsed.data.password;
+
+        const rate = await checkDistributedRateLimit(
+          `auth-email:${email}`,
+          5,
+          5 * 60_000
+        );
+        if (!rate.allowed) {
+          return null;
+        }
 
         try {
           const user = await prisma.user.findUnique({

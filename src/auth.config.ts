@@ -37,6 +37,7 @@ export const authConfig: NextAuthConfig = {
     authorized({ auth, request }) {
       const pathname = request.nextUrl.pathname;
       const role = auth?.user?.role;
+      const isApi = pathname.startsWith("/api/");
 
       const buildSameOriginRedirect = (targetPath: string, callbackPath?: string) => {
         const url = request.nextUrl.clone();
@@ -47,22 +48,65 @@ export const authConfig: NextAuthConfig = {
         return NextResponse.redirect(url);
       };
 
-      if (pathname.startsWith("/admin")) {
+      const PUBLIC_PREFIXES = [
+        "/login",
+        "/checkout",
+        "/track",
+        "/api/health",
+        "/api/menu",
+        "/api/delivery-zones",
+        "/api/orders",
+        "/api/reservations",
+        "/api/payments/paystack",
+        "/api/voice",
+        "/api/auth",
+      ];
+
+      if (
+        pathname === "/" ||
+        PUBLIC_PREFIXES.some(
+          (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
+        )
+      ) {
+        return true;
+      }
+
+      if (pathname.startsWith("/admin") || pathname.startsWith("/api/admin")) {
         if (role === "ADMIN") return true;
+        if (isApi) {
+          return NextResponse.json(
+            { ok: false, error: role ? "Insufficient permissions." : "Authentication required." },
+            { status: role ? 403 : 401 }
+          );
+        }
         if (role === "KITCHEN" || role === "STAFF") {
           return buildSameOriginRedirect("/kitchen");
         }
         return buildSameOriginRedirect("/login", pathname);
       }
 
-      if (pathname.startsWith("/kitchen")) {
+      if (pathname.startsWith("/kitchen") || pathname.startsWith("/api/kitchen")) {
         if (role === "ADMIN" || role === "KITCHEN" || role === "STAFF") {
           return true;
+        }
+        if (isApi) {
+          return NextResponse.json(
+            { ok: false, error: "Authentication required." },
+            { status: 401 }
+          );
         }
         return buildSameOriginRedirect("/login", pathname);
       }
 
-      return true;
+      // Default-deny any unlisted route unless authenticated
+      if (auth?.user) return true;
+      if (isApi) {
+        return NextResponse.json(
+          { ok: false, error: "Authentication required." },
+          { status: 401 }
+        );
+      }
+      return buildSameOriginRedirect("/login", pathname);
     },
   },
   providers: [],

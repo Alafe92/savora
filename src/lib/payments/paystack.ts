@@ -44,6 +44,14 @@ export async function initializePaystackTransaction(
       : "http://localhost:3000");
 
   if (!secretKey) {
+    if (
+      process.env.NODE_ENV === "production" &&
+      process.env.ALLOW_MOCK_PAYMENTS !== "true"
+    ) {
+      throw new Error(
+        "PAYSTACK_SECRET_KEY is not configured in production."
+      );
+    }
     return {
       reference,
       authorizationUrl: `${appUrl}/track/${input.orderCode}?paystackMockRef=${encodeURIComponent(reference)}`,
@@ -116,6 +124,14 @@ export async function verifyPaystackTransaction(
   const secretKey = process.env.PAYSTACK_SECRET_KEY?.trim();
 
   if (!secretKey) {
+    if (
+      process.env.NODE_ENV === "production" &&
+      process.env.ALLOW_MOCK_PAYMENTS !== "true"
+    ) {
+      throw new Error(
+        "PAYSTACK_SECRET_KEY is required to verify payments in production."
+      );
+    }
     return {
       verified: reference.startsWith(`${brandConfig.codes.orderPrefix}-`),
       reference,

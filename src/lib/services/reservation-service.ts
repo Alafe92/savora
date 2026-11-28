@@ -9,8 +9,14 @@ import { CommerceValidationError } from "@/lib/services/order-service";
 const MAX_GUESTS_PER_WINDOW = 40;
 const WINDOW_MINUTES = 90;
 
+const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
 function generateReservationCode(): string {
-  return `${brandConfig.codes.reservationPrefix}-${crypto.randomInt(1000, 9999)}`;
+  let suffix = "";
+  for (let i = 0; i < 6; i += 1) {
+    suffix += CODE_ALPHABET[crypto.randomInt(0, CODE_ALPHABET.length)];
+  }
+  return `${brandConfig.codes.reservationPrefix}-${suffix}`;
 }
 
 export async function createTableReservation(input: CreateReservationInput) {

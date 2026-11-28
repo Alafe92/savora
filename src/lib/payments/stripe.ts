@@ -28,6 +28,12 @@ export async function initializeStripeCheckout(
       : "http://localhost:3000");
 
   if (!secretKey) {
+    if (
+      process.env.NODE_ENV === "production" &&
+      process.env.ALLOW_MOCK_PAYMENTS !== "true"
+    ) {
+      throw new Error("STRIPE_SECRET_KEY is not configured in production.");
+    }
     const mockId = `cs_mock_${crypto.randomBytes(6).toString("hex")}`;
     return {
       sessionId: mockId,

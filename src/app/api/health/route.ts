@@ -13,13 +13,19 @@ export async function GET() {
       timestamp: new Date().toISOString(),
     });
   } catch (error) {
+    console.error("[HEALTH_ERROR]", error);
     return NextResponse.json(
       {
         ok: false,
         brand: brandConfig.name,
         kitchenOpen: isKitchenCurrentlyOpen(),
         database: "disconnected",
-        error: error instanceof Error ? error.message : "Database error",
+        error:
+          process.env.NODE_ENV === "production"
+            ? "Service unavailable"
+            : error instanceof Error
+              ? error.message
+              : "Database error",
       },
       { status: 503 }
     );
