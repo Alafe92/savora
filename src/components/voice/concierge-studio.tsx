@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { motion } from "framer-motion";
 import {
   ArrowRight,
   CheckCircle2,
@@ -254,18 +255,24 @@ export function ConciergeStudio() {
                 {transcript.map((msg) => {
                   if (msg.role === "tool") {
                     return (
-                      <div
+                      <motion.div
                         key={msg.id}
+                        initial={{ opacity: 0, y: 6, scale: 0.97 }}
+                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                        transition={{ duration: 0.22 }}
                         className="inline-flex items-center gap-1.5 rounded-full bg-brand-success/20 px-3 py-1 text-xs font-medium text-emerald-200"
                       >
                         <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
                         {msg.text}
-                      </div>
+                      </motion.div>
                     );
                   }
                   return (
-                    <div
+                    <motion.div
                       key={msg.id}
+                      initial={{ opacity: 0, y: 8 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.24 }}
                       className={cn(
                         "max-w-[88%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed",
                         msg.role === "user"
@@ -274,7 +281,7 @@ export function ConciergeStudio() {
                       )}
                     >
                       {msg.text}
-                    </div>
+                    </motion.div>
                   );
                 })}
               </div>

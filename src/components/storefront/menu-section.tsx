@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Image from "next/image";
+import { motion } from "framer-motion";
 import { Flame, Info, Plus, Search, SlidersHorizontal, Sparkles } from "lucide-react";
 import type { SpiceLevel } from "@prisma/client";
 import { cn, formatCurrency } from "@/lib/utils";
@@ -171,13 +172,20 @@ export function MenuSection({ categories, items }: MenuSectionProps) {
               type="button"
               onClick={() => setSelectedCategory("all")}
               className={cn(
-                "shrink-0 rounded-full px-4 py-1.5 text-sm font-semibold transition-colors",
+                "relative shrink-0 rounded-full px-4 py-1.5 text-sm font-semibold transition-colors",
                 selectedCategory === "all"
-                  ? "bg-brand-emerald text-brand-cream"
+                  ? "text-brand-cream"
                   : "border border-border bg-card text-brand-charcoal hover:bg-secondary"
               )}
             >
-              All Dishes ({items.length})
+              {selectedCategory === "all" && (
+                <motion.span
+                  layoutId="savora-menu-tab"
+                  transition={{ type: "spring", stiffness: 380, damping: 32 }}
+                  className="absolute inset-0 rounded-full bg-brand-emerald"
+                />
+              )}
+              <span className="relative z-10">All Dishes ({items.length})</span>
             </button>
             {categories.map((cat) => (
               <button
@@ -185,13 +193,20 @@ export function MenuSection({ categories, items }: MenuSectionProps) {
                 type="button"
                 onClick={() => setSelectedCategory(cat.slug)}
                 className={cn(
-                  "shrink-0 rounded-full px-4 py-1.5 text-sm font-semibold transition-colors",
+                  "relative shrink-0 rounded-full px-4 py-1.5 text-sm font-semibold transition-colors",
                   selectedCategory === cat.slug
-                    ? "bg-brand-emerald text-brand-cream"
+                    ? "text-brand-cream"
                     : "border border-border bg-card text-brand-charcoal hover:bg-secondary"
                 )}
               >
-                {cat.name}
+                {selectedCategory === cat.slug && (
+                  <motion.span
+                    layoutId="savora-menu-tab"
+                    transition={{ type: "spring", stiffness: 380, damping: 32 }}
+                    className="absolute inset-0 rounded-full bg-brand-emerald"
+                  />
+                )}
+                <span className="relative z-10">{cat.name}</span>
               </button>
             ))}
           </div>
@@ -222,15 +237,25 @@ export function MenuSection({ categories, items }: MenuSectionProps) {
           </div>
         ) : (
           <div className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-            {filteredItems.map((dish) => {
+            {filteredItems.map((dish, idx) => {
               const spice = SPICE_LABELS[dish.spiceLevel];
               const isFlipped = flippedCardId === dish.id;
               const isHighlighted = highlightedMenuItemId === dish.id;
 
               return (
-                <article
+                <motion.article
                   key={dish.id}
                   id={`dish-${dish.id}`}
+                  layout
+                  initial={{ opacity: 0, y: 18 }}
+                  whileInView={{ opacity: 1, y: 0 }}
+                  viewport={{ once: true, amount: 0.08 }}
+                  transition={{
+                    duration: 0.42,
+                    delay: Math.min(idx % 3, 2) * 0.06,
+                    ease: [0.22, 1, 0.36, 1],
+                  }}
+                  whileHover={{ y: -4 }}
                   className={cn(
                     "savora-card group flex flex-col overflow-hidden rounded-2xl border bg-card",
                     !dish.isAvailable && "opacity-75",
@@ -343,15 +368,11 @@ export function MenuSection({ categories, items }: MenuSectionProps) {
                         className="savora-btn rounded-full px-4"
                       >
                         <Plus className="h-3.5 w-3.5" />
-                        {!dish.isAvailable
-                          ? "Unavailable"
-                          : dish.modifierGroups.length > 0
-                            ? "Customize"
-                            : "Add to Bag"}
+                        {!dish.isAvailable ? "Unavailable" : "Add to Cart"}
                       </Button>
                     </div>
                   </div>
-                </article>
+                </motion.article>
               );
             })}
           </div>

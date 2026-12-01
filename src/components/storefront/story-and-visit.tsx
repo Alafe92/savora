@@ -4,6 +4,7 @@ import { useState } from "react";
 import Image from "next/image";
 import { CalendarCheck, CheckCircle2, Clock, ExternalLink, MapPin, Users } from "lucide-react";
 import { brandConfig } from "@/config/brand";
+import { MotionReveal } from "@/components/ui/motion-reveal";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -78,7 +79,7 @@ export function StoryAndVisitSection() {
     <>
       {/* 03 · Culinary Story (6/6 split) */}
       <section id="story" className="border-b border-border bg-card py-16 lg:py-24">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+        <MotionReveal className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           <div className="grid items-center gap-10 lg:grid-cols-12 lg:gap-14">
             <div className="space-y-5 lg:col-span-6">
               <p className="font-mono text-xs font-semibold uppercase tracking-widest text-brand-gold">
@@ -128,7 +129,7 @@ export function StoryAndVisitSection() {
               </div>
             </div>
           </div>
-        </div>
+        </MotionReveal>
       </section>
 
       {/* 04 · Visit & Table Reservations */}
@@ -136,7 +137,7 @@ export function StoryAndVisitSection() {
         id="reservations"
         className="border-b border-border bg-background py-16 lg:py-24"
       >
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+        <MotionReveal delay={0.05} className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           <div className="grid gap-10 lg:grid-cols-12 lg:gap-12">
             {/* Visit Panel */}
             <div className="flex flex-col justify-between rounded-3xl border border-border bg-secondary/50 p-8 lg:col-span-5">
@@ -351,7 +352,7 @@ export function StoryAndVisitSection() {
               )}
             </div>
           </div>
-        </div>
+        </MotionReveal>
       </section>
     </>
   );

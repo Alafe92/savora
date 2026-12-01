@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext } from "react";
+import { MotionConfig } from "framer-motion";
 import { ConversationProvider } from "@elevenlabs/react";
 import { useVoiceConciergeController } from "@/lib/voice/adapters/use-voice-concierge";
 
@@ -26,9 +27,11 @@ export function VoiceClientProvider({
   children: React.ReactNode;
 }) {
   return (
-    <ConversationProvider>
-      <VoiceConciergeBridge>{children}</VoiceConciergeBridge>
-    </ConversationProvider>
+    <MotionConfig reducedMotion="user">
+      <ConversationProvider>
+        <VoiceConciergeBridge>{children}</VoiceConciergeBridge>
+      </ConversationProvider>
+    </MotionConfig>
   );
 }
 

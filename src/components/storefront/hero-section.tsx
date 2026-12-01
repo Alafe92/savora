@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
+import { motion } from "framer-motion";
 import { ArrowRight, CheckCircle2, Clock, MapPin, Mic, UtensilsCrossed } from "lucide-react";
 import { brandConfig, isKitchenCurrentlyOpen } from "@/config/brand";
 import { Button } from "@/components/ui/button";
@@ -35,13 +36,18 @@ export function HeroSection() {
         <div className="mb-8 flex flex-wrap items-center justify-between gap-3 border-b border-border/80 pb-4 text-xs font-medium text-muted-foreground">
           <div className="flex flex-wrap items-center gap-3">
             <span className="inline-flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1 text-brand-charcoal">
-              <span
-                className={
-                  kitchenOpen
-                    ? "h-2 w-2 rounded-full bg-brand-success"
-                    : "h-2 w-2 rounded-full bg-brand-gold"
-                }
-              />
+              <span className="relative flex h-2 w-2">
+                {kitchenOpen && (
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-brand-success opacity-75" />
+                )}
+                <span
+                  className={
+                    kitchenOpen
+                      ? "relative inline-flex h-2 w-2 rounded-full bg-brand-success"
+                      : "relative inline-flex h-2 w-2 rounded-full bg-brand-gold"
+                  }
+                />
+              </span>
               {kitchenOpen
                 ? "Kitchen Open · Accepting Orders"
                 : "Pre-Orders Open · Service Starts 09:00 WAT"}
@@ -135,7 +141,13 @@ export function HeroSection() {
             </div>
 
             {/* Overlapping 4-Step Concierge Card (caltrahq pattern) */}
-            <div className="mt-4 rounded-2xl border border-border bg-card p-5 shadow-lg lg:absolute lg:-bottom-8 lg:-left-6 lg:mt-0 lg:w-[360px]">
+            <motion.div
+              initial={{ opacity: 0, y: 22, scale: 0.97 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              transition={{ duration: 0.6, delay: 0.22, ease: [0.22, 1, 0.36, 1] }}
+              whileHover={{ y: -3 }}
+              className="mt-4 rounded-2xl border border-border bg-card p-5 shadow-lg lg:absolute lg:-bottom-8 lg:-left-6 lg:mt-0 lg:w-[360px]"
+            >
               <div className="mb-3 flex items-center justify-between">
                 <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                   Order Flow · End to End
@@ -173,7 +185,7 @@ export function HeroSection() {
                 Preview live order tracker
                 <ArrowRight className="h-3 w-3" />
               </Link>
-            </div>
+            </motion.div>
           </div>
         </div>
       </div>
