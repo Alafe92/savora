@@ -99,6 +99,39 @@ const CHAT_FUNCTION_DECLARATIONS: FunctionDeclaration[] = [
   },
 ];
 
+const TEXT_CONCIERGE_MODELS = [
+  "gemini-4-hydrogen",
+  "gemini-3.5-flash-lite",
+  "gemini-3.1-flash-lite",
+] as const;
+
+async function generateWithModelFallback(
+  ai: GoogleGenAI,
+  contents: Content[]
+) {
+  let lastError: unknown;
+  for (const model of TEXT_CONCIERGE_MODELS) {
+    try {
+      return await ai.models.generateContent({
+        model,
+        contents,
+        config: {
+          systemInstruction: buildVoiceSystemPrompt(),
+          tools: [{ functionDeclarations: CHAT_FUNCTION_DECLARATIONS }],
+          temperature: 0.4,
+          maxOutputTokens: 500,
+        },
+      });
+    } catch (err) {
+      lastError = err;
+      console.warn(`[GEMINI_TEXT_MODEL_RETRY:${model}]`, err);
+    }
+  }
+  throw lastError instanceof Error
+    ? lastError
+    : new Error("All Gemini text models failed");
+}
+
 async function runGeminiTextConcierge(params: {
   apiKey: string;
   message: string;
@@ -112,25 +145,25 @@ async function runGeminiTextConcierge(params: {
   const clientToolCalls: ClientToolAction[] = [];
   const toolActivities: string[] = [];
 
-  const contents: Content[] = [
-    ...params.history.map((turn) => ({
+  const normalizedHistory = params.history
+    .filter((turn) => turn.text.trim().length > 0)
+    .map((turn) => ({
       role: turn.role === "assistant" ? ("model" as const) : ("user" as const),
       parts: [{ text: turn.text }],
-    })),
+    }));
+
+  // Gemini generateContent requires conversation contents to start with a user turn
+  while (normalizedHistory.length > 0 && normalizedHistory[0].role !== "user") {
+    normalizedHistory.shift();
+  }
+
+  const contents: Content[] = [
+    ...normalizedHistory,
     { role: "user", parts: [{ text: params.message }] },
   ];
 
   for (let round = 0; round < 3; round += 1) {
-    const response = await ai.models.generateContent({
-      model: "gemini-2.5-flash",
-      contents,
-      config: {
-        systemInstruction: buildVoiceSystemPrompt(),
-        tools: [{ functionDeclarations: CHAT_FUNCTION_DECLARATIONS }],
-        temperature: 0.4,
-        maxOutputTokens: 350,
-      },
-    });
+    const response = await generateWithModelFallback(ai, contents);
 
     const calls = response.functionCalls;
     if (!calls || calls.length === 0) {
@@ -454,10 +487,65 @@ export async function POST(req: NextRequest) {
       });
     }
 
+    // 6. Category / keyword search fallback (e.g. "rice", "swallow", "grill", "drinks", "menu")
+    const keywordMatches = availableItems.filter((dish) => {
+      const hay = [
+        dish.name,
+        dish.category.name,
+        dish.description,
+        ...dish.aliases,
+      ]
+        .join(" ")
+        .toLowerCase();
+      return lower
+        .split(/\s+/)
+        .filter((w) => w.length >= 3)
+        .some((w) => hay.includes(w));
+    });
+
+    if (keywordMatches.length > 0) {
+      const top = keywordMatches.slice(0, 4);
+      const primaryCategory = top[0].category;
+      clientToolCalls.push({
+        name: "navigate_ui",
+        args: { target: "menu", categorySlug: primaryCategory.slug },
+      });
+      toolActivities.push(`Scrolled to ${primaryCategory.name}`);
+      const list = top
+        .map((d) => `${d.name} (${formatNaira(d.basePriceKobo)})`)
+        .join(", ");
+      return NextResponse.json({
+        ok: true,
+        replyText: `Here is what we have in ${primaryCategory.name}: ${list}. Tell me which plate and quantity you'd like and I'll add it straight to your bag.`,
+        clientToolCalls,
+        toolActivities,
+      });
+    }
+
+    // 7. Greeting / menu overview fallback
+    if (
+      /\b(hi|hello|hey|good morning|good afternoon|good evening|how far|menu|food|eat|hungry|recommend|popular|best)\b/i.test(
+        lower
+      )
+    ) {
+      const highlights = availableItems
+        .slice(0, 3)
+        .map((d) => `${d.name} (${formatNaira(d.basePriceKobo)})`)
+        .join(", ");
+      return NextResponse.json({
+        ok: true,
+        replyText: highlights
+          ? `Welcome to Savora! Right now guests are loving ${highlights}. Tell me what you're craving, ask about Lagos delivery zones, or say "book a table" to reserve at Lekki Phase 1.`
+          : "Welcome to Savora! Tell me what dish you'd like to order, ask about Lagos delivery, check an SV order code, or book a table.",
+        clientToolCalls,
+        toolActivities,
+      });
+    }
+
     return NextResponse.json({
       ok: true,
       replyText:
-        "Welcome to Savora! Tell me what dish you'd like to order, ask about Lagos delivery, check an SV order code, or book a table.",
+        "I'm here to help! Try asking for a dish like 'Smoky Party Jollof' or 'rice', ask about Lagos delivery fees (Lekki, VI, Ikoyi, Ikeja), check an SV order code, or book a table.",
       clientToolCalls,
       toolActivities,
     });
