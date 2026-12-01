@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { brandConfig } from "@/config/brand";
+import { FooterWatermark } from "@/components/storefront/footer-watermark";
 
 export function StorefrontFooter() {
   return (
@@ -77,13 +78,15 @@ export function StorefrontFooter() {
           </div>
         </div>
 
-        <div className="flex flex-col items-start justify-between gap-3 pt-6 pb-16 text-xs text-white/60 sm:flex-row sm:items-center sm:pb-0">
+        <div className="flex flex-col items-start justify-between gap-3 pt-6 pb-4 text-xs text-white/60 sm:flex-row sm:items-center">
           <p>
             © {new Date().getFullYear()} {brandConfig.name}. Lekki Phase 1, Lagos.
           </p>
           <p>Photographs via Unsplash.</p>
         </div>
       </div>
+
+      <FooterWatermark />
     </footer>
   );
 }
