@@ -1,18 +1,46 @@
 import { NextRequest, NextResponse } from "next/server";
-import { GoogleGenAI, Type, type Content, type FunctionDeclaration } from "@google/genai";
+import { GoogleGenAI, type Content, type FunctionDeclaration } from "@google/genai";
 import { z } from "zod";
 import { brandConfig } from "@/config/brand";
 import { loadStorefrontBootstrapData } from "@/lib/data/storefront-data";
 import { checkDistributedRateLimit, getClientIp } from "@/lib/rate-limit";
 import { checkDeliveryZone } from "@/lib/services/delivery-service";
 import { listMenuCatalog } from "@/lib/services/menu-service";
-import { getOrderTrackingByCode } from "@/lib/services/order-service";
+import {
+  createServerVerifiedOrder,
+  getOrderTrackingByCode,
+} from "@/lib/services/order-service";
+import { createTableReservation } from "@/lib/services/reservation-service";
 import { formatNaira } from "@/lib/utils";
+import { GEMINI_LIVE_FUNCTION_DECLARATIONS } from "@/lib/voice/gemini-live-config";
 import { buildVoiceSystemPrompt } from "@/lib/voice/system-prompt";
+import { BookTableInputSchema, SubmitOrderInputSchema } from "@/lib/voice/tool-schemas";
+
+const CartSummarySchema = z.object({
+  subtotalKobo: z.number().int().min(0).default(0),
+  estimatedVatKobo: z.number().int().min(0).default(0),
+  items: z
+    .array(
+      z.object({
+        cartItemId: z.string(),
+        menuItemId: z.string(),
+        name: z.string(),
+        quantity: z.number().int().min(1),
+        unitPriceKobo: z.number().int().min(0),
+        lineTotalKobo: z.number().int().min(0),
+        modifiers: z.array(z.string()).default([]),
+        specialNote: z.string().optional(),
+      })
+    )
+    .default([]),
+});
+
+type CartSummaryPayload = z.infer<typeof CartSummarySchema>;
 
 const VoiceChatRequestSchema = z.object({
   message: z.string().trim().min(1).max(600),
   cartItemCount: z.number().int().min(0).default(0),
+  cartSummary: CartSummarySchema.optional(),
   history: z
     .array(
       z.object({
@@ -25,79 +53,18 @@ const VoiceChatRequestSchema = z.object({
 });
 
 interface ClientToolAction {
-  name: "add_to_cart" | "navigate_ui" | "get_cart_summary";
+  name:
+    | "add_to_cart"
+    | "update_cart_item"
+    | "remove_from_cart"
+    | "get_cart_summary"
+    | "navigate_ui"
+    | "clear_cart";
   args: Record<string, unknown>;
 }
 
-const CHAT_FUNCTION_DECLARATIONS: FunctionDeclaration[] = [
-  {
-    name: "search_menu",
-    description:
-      "Search live in-stock menu items, prices in Naira, and available modifier options. Omit query to see available dishes.",
-    parameters: {
-      type: Type.OBJECT,
-      properties: {
-        query: { type: Type.STRING, description: "Optional dish name or keyword." },
-        category: { type: Type.STRING, description: "Optional category slug." },
-      },
-    },
-  },
-  {
-    name: "check_delivery_zone",
-    description: "Check Lagos delivery coverage, fee, and ETA for a location.",
-    parameters: {
-      type: Type.OBJECT,
-      required: ["locationQuery"],
-      properties: {
-        locationQuery: { type: Type.STRING },
-      },
-    },
-  },
-  {
-    name: "check_order_status",
-    description: "Look up live status for an SV order code.",
-    parameters: {
-      type: Type.OBJECT,
-      required: ["orderCode"],
-      properties: {
-        orderCode: { type: Type.STRING },
-      },
-    },
-  },
-  {
-    name: "add_to_cart",
-    description: "Add a dish from search_menu to the guest's live bag immediately.",
-    parameters: {
-      type: Type.OBJECT,
-      required: ["menuItemId", "quantity"],
-      properties: {
-        menuItemId: { type: Type.STRING },
-        quantity: { type: Type.INTEGER },
-        selectedModifierIds: {
-          type: Type.ARRAY,
-          items: { type: Type.STRING },
-        },
-        specialNote: { type: Type.STRING },
-      },
-    },
-  },
-  {
-    name: "navigate_ui",
-    description: "Scroll to or open menu, cart, checkout, reservations, or tracker.",
-    parameters: {
-      type: Type.OBJECT,
-      required: ["target"],
-      properties: {
-        target: {
-          type: Type.STRING,
-          enum: ["menu", "cart", "checkout", "reservations", "tracker", "about"],
-        },
-        categorySlug: { type: Type.STRING },
-        orderCode: { type: Type.STRING },
-      },
-    },
-  },
-];
+const CHAT_FUNCTION_DECLARATIONS: FunctionDeclaration[] =
+  GEMINI_LIVE_FUNCTION_DECLARATIONS.map(({ behavior: _behavior, ...rest }) => rest);
 
 const TEXT_CONCIERGE_MODELS = [
   "gemini-4-hydrogen",
@@ -105,9 +72,30 @@ const TEXT_CONCIERGE_MODELS = [
   "gemini-3.1-flash-lite",
 ] as const;
 
+function formatCartSummaryForPrompt(
+  cartSummary?: CartSummaryPayload
+): string | undefined {
+  if (!cartSummary || cartSummary.items.length === 0) {
+    return "Bag is currently empty.";
+  }
+  const lines = cartSummary.items.map(
+    (item) =>
+      `- cartItemId=${item.cartItemId}, menuItemId=${item.menuItemId}: ${item.quantity}x ${item.name}${
+        item.modifiers.length > 0 ? ` (${item.modifiers.join(", ")})` : ""
+      } = ${formatNaira(item.lineTotalKobo)}`
+  );
+  lines.push(
+    `Subtotal: ${formatNaira(cartSummary.subtotalKobo)}, Est. VAT (7.5%): ${formatNaira(
+      cartSummary.estimatedVatKobo
+    )}`
+  );
+  return lines.join("\n");
+}
+
 async function generateWithModelFallback(
   ai: GoogleGenAI,
-  contents: Content[]
+  contents: Content[],
+  systemInstruction: string
 ) {
   let lastError: unknown;
   for (const model of TEXT_CONCIERGE_MODELS) {
@@ -116,7 +104,7 @@ async function generateWithModelFallback(
         model,
         contents,
         config: {
-          systemInstruction: buildVoiceSystemPrompt(),
+          systemInstruction,
           tools: [{ functionDeclarations: CHAT_FUNCTION_DECLARATIONS }],
           temperature: 0.4,
           maxOutputTokens: 500,
@@ -135,6 +123,8 @@ async function generateWithModelFallback(
 async function runGeminiTextConcierge(params: {
   apiKey: string;
   message: string;
+  cartItemCount: number;
+  cartSummary?: CartSummaryPayload;
   history: Array<{ role: "user" | "assistant"; text: string }>;
 }): Promise<{
   replyText: string;
@@ -144,26 +134,43 @@ async function runGeminiTextConcierge(params: {
   const ai = new GoogleGenAI({ apiKey: params.apiKey });
   const clientToolCalls: ClientToolAction[] = [];
   const toolActivities: string[] = [];
+  const systemInstruction = buildVoiceSystemPrompt({
+    currentCartItemCount: params.cartItemCount,
+    cartSummaryText: formatCartSummaryForPrompt(params.cartSummary),
+  });
 
-  const normalizedHistory = params.history
-    .filter((turn) => turn.text.trim().length > 0)
-    .map((turn) => ({
-      role: turn.role === "assistant" ? ("model" as const) : ("user" as const),
-      parts: [{ text: turn.text }],
-    }));
-
-  // Gemini generateContent requires conversation contents to start with a user turn
-  while (normalizedHistory.length > 0 && normalizedHistory[0].role !== "user") {
-    normalizedHistory.shift();
-  }
-
-  const contents: Content[] = [
-    ...normalizedHistory,
-    { role: "user", parts: [{ text: params.message }] },
+  const rawTurns = [
+    ...params.history
+      .filter((turn) => turn.text.trim().length > 0)
+      .map((turn) => ({
+        role: turn.role === "assistant" ? ("model" as const) : ("user" as const),
+        text: turn.text.trim(),
+      })),
+    { role: "user" as const, text: params.message.trim() },
   ];
 
-  for (let round = 0; round < 3; round += 1) {
-    const response = await generateWithModelFallback(ai, contents);
+  // Gemini generateContent requires conversation contents to start with a user turn
+  while (rawTurns.length > 0 && rawTurns[0].role !== "user") {
+    rawTurns.shift();
+  }
+
+  // Merge consecutive turns of the same role (e.g. rapid user messages) so roles alternate cleanly
+  const contents: Content[] = [];
+  for (const turn of rawTurns) {
+    const prev = contents[contents.length - 1];
+    if (prev && prev.role === turn.role && prev.parts?.[0]?.text) {
+      prev.parts[0].text = `${prev.parts[0].text}\n${turn.text}`;
+    } else {
+      contents.push({ role: turn.role, parts: [{ text: turn.text }] });
+    }
+  }
+
+  for (let round = 0; round < 5; round += 1) {
+    const response = await generateWithModelFallback(
+      ai,
+      contents,
+      systemInstruction
+    );
 
     const calls = response.functionCalls;
     if (!calls || calls.length === 0) {
@@ -239,9 +246,164 @@ async function runGeminiTextConcierge(params: {
             }
           : { ok: true, found: false, orderCode: code };
       } else if (name === "add_to_cart") {
-        clientToolCalls.push({ name: "add_to_cart", args });
-        toolActivities.push("Added item to bag");
-        toolResult = { ok: true, added: true };
+        const menuItemId =
+          typeof args.menuItemId === "string" ? args.menuItemId : "";
+        const quantity =
+          typeof args.quantity === "number" && Number.isFinite(args.quantity)
+            ? Math.max(1, Math.min(20, Math.round(args.quantity)))
+            : 1;
+        const requestedModifierIds = Array.isArray(args.selectedModifierIds)
+          ? args.selectedModifierIds.filter(
+              (id): id is string => typeof id === "string"
+            )
+          : [];
+
+        const { items: catalog } = await listMenuCatalog({
+          includeUnavailable: "false",
+        });
+        const dish = catalog.find((d) => d.id === menuItemId);
+
+        if (!dish) {
+          toolResult = {
+            ok: false,
+            error: `Menu item '${menuItemId}' not found. Call search_menu first.`,
+          };
+        } else {
+          const validIds = new Set<string>();
+          const chosenNames: string[] = [];
+          let unitPriceKobo = dish.basePriceKobo;
+
+          for (const group of dish.modifierGroups) {
+            const availableOpts = group.options.filter((o) => o.isAvailable);
+            const selectedInGroup = availableOpts.filter((o) =>
+              requestedModifierIds.includes(o.id)
+            );
+            if (selectedInGroup.length > 0) {
+              for (const opt of selectedInGroup) {
+                validIds.add(opt.id);
+                chosenNames.push(opt.name);
+                unitPriceKobo += opt.priceDeltaKobo;
+              }
+            } else if (group.isRequired && availableOpts.length > 0) {
+              const fallbackOpt = availableOpts[0];
+              validIds.add(fallbackOpt.id);
+              chosenNames.push(fallbackOpt.name);
+              unitPriceKobo += fallbackOpt.priceDeltaKobo;
+            }
+          }
+
+          const finalArgs: Record<string, unknown> = {
+            menuItemId: dish.id,
+            quantity,
+            selectedModifierIds: Array.from(validIds),
+            ...(typeof args.specialNote === "string" && args.specialNote.trim()
+              ? { specialNote: args.specialNote.trim() }
+              : {}),
+          };
+          clientToolCalls.push({ name: "add_to_cart", args: finalArgs });
+          toolActivities.push(`Added ${quantity}x ${dish.name} to bag`);
+          toolResult = {
+            ok: true,
+            added: true,
+            itemName: dish.name,
+            quantity,
+            chosenModifiers: chosenNames,
+            unitPriceDisplay: formatNaira(unitPriceKobo),
+            lineTotalDisplay: formatNaira(unitPriceKobo * quantity),
+          };
+        }
+      } else if (name === "update_cart_item") {
+        clientToolCalls.push({ name: "update_cart_item", args });
+        toolActivities.push("Updated item in bag");
+        toolResult = { ok: true, updated: true };
+      } else if (name === "remove_from_cart") {
+        clientToolCalls.push({ name: "remove_from_cart", args });
+        toolActivities.push("Removed item from bag");
+        toolResult = { ok: true, removed: true };
+      } else if (name === "get_cart_summary") {
+        const summary = params.cartSummary ?? {
+          subtotalKobo: 0,
+          estimatedVatKobo: 0,
+          items: [],
+        };
+        toolResult = {
+          ok: true,
+          itemCount: summary.items.length,
+          subtotalKobo: summary.subtotalKobo,
+          displaySubtotal: formatNaira(summary.subtotalKobo),
+          estimatedVatKobo: summary.estimatedVatKobo,
+          displayEstimatedTotalBeforeDelivery: formatNaira(
+            summary.subtotalKobo + summary.estimatedVatKobo
+          ),
+          items: summary.items,
+        };
+      } else if (name === "book_table") {
+        try {
+          const parsed = BookTableInputSchema.parse(args);
+          const reservation = await createTableReservation({
+            customerName: parsed.customerName,
+            customerPhone: parsed.customerPhone,
+            partySize: parsed.partySize,
+            dateTime: parsed.dateTime,
+            seatingPreference: parsed.seatingPreference,
+            specialOccasion: parsed.specialOccasion,
+            bookedVia: "VOICE_AI",
+          });
+          toolActivities.push(`Table booked: ${reservation.reservationCode}`);
+          toolResult = {
+            ok: true,
+            reservationCode: reservation.reservationCode,
+            customerName: reservation.customerName,
+            partySize: reservation.partySize,
+            dateTime: reservation.dateTime.toISOString(),
+            location: reservation.location,
+          };
+        } catch (err) {
+          toolResult = {
+            ok: false,
+            error:
+              err instanceof Error ? err.message : "Unable to book table.",
+          };
+        }
+      } else if (name === "submit_order") {
+        try {
+          const parsed = SubmitOrderInputSchema.parse(args);
+          const result = await createServerVerifiedOrder({
+            channel: "VOICE_AI",
+            fulfillmentType: parsed.fulfillmentType,
+            customerName: parsed.customerName,
+            customerPhone: parsed.customerPhone,
+            deliveryZoneId: parsed.deliveryZoneId ?? null,
+            deliveryAddress: parsed.deliveryAddress ?? null,
+            scheduledFor: parsed.scheduledTime,
+            paymentMethod: parsed.paymentMethod,
+            specialInstructions: parsed.specialInstructions ?? null,
+            items: parsed.items,
+          });
+          clientToolCalls.push({
+            name: "clear_cart",
+            args: { orderCode: result.order.orderCode },
+          });
+          clientToolCalls.push({
+            name: "navigate_ui",
+            args: { target: "checkout", orderCode: result.order.orderCode },
+          });
+          toolActivities.push(`Order ${result.order.orderCode} confirmed`);
+          toolResult = {
+            ok: true,
+            orderCode: result.order.orderCode,
+            status: result.order.status,
+            displayTotal: formatNaira(result.order.totalKobo),
+            paymentUrl: result.paymentUrl,
+            trackingPath: result.trackingPath,
+          };
+        } catch (err) {
+          toolResult = {
+            ok: false,
+            error:
+              err instanceof Error ? err.message : "Unable to submit order.",
+          };
+        }
       } else if (name === "navigate_ui") {
         clientToolCalls.push({ name: "navigate_ui", args });
         toolResult = { ok: true, navigated: true };
@@ -300,7 +462,8 @@ export async function POST(req: NextRequest) {
     }
 
     const rawBody: unknown = await req.json();
-    const { message, history } = VoiceChatRequestSchema.parse(rawBody);
+    const { message, cartItemCount, cartSummary, history } =
+      VoiceChatRequestSchema.parse(rawBody);
 
     // Primary intelligent text concierge when GEMINI_API_KEY is configured
     const geminiKey = process.env.GEMINI_API_KEY?.trim();
@@ -309,6 +472,8 @@ export async function POST(req: NextRequest) {
         const aiResult = await runGeminiTextConcierge({
           apiKey: geminiKey,
           message,
+          cartItemCount,
+          cartSummary,
           history,
         });
         return NextResponse.json({

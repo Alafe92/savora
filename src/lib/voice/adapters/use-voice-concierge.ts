@@ -235,6 +235,8 @@ export function useVoiceConciergeController() {
     return () => clearInterval(id);
   }, [activeProvider, conversation, setAudioLevel]);
 
+  const textQueueRef = useRef<Promise<void>>(Promise.resolve());
+
   const sendTextMessage = useCallback(
     async (text: string) => {
       const trimmed = text.trim();
@@ -258,79 +260,104 @@ export function useVoiceConciergeController() {
         return;
       }
 
-      // Otherwise use AI-backed Text / Demo-Text backend
+      // Otherwise use AI-backed Text / Demo-Text backend (serialized so rapid messages share updated bag + history)
       appendMessage("user", trimmed);
-      setStatus("thinking");
 
-      try {
-        const recentHistory = useVoiceStore
-          .getState()
-          .transcript.filter((t) => t.role === "user" || t.role === "assistant")
-          .slice(-9, -1)
-          .map((t) => ({ role: t.role, text: t.text }));
+      const run = async () => {
+        setStatus("thinking");
 
-        const res = await fetch("/api/voice/chat", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            message: trimmed,
-            cartItemCount: useCartStore.getState().getItemCount(),
-            history: recentHistory,
-          }),
-        });
-        const data = (await res.json()) as {
-          ok: boolean;
-          replyText?: string;
-          clientToolCalls?: Array<{
-            name: "add_to_cart" | "navigate_ui" | "get_cart_summary";
-            args: Record<string, unknown>;
-          }>;
-          toolActivities?: string[];
-          error?: string;
-        };
+        try {
+          const recentHistory = useVoiceStore
+            .getState()
+            .transcript.filter((t) => t.role === "user" || t.role === "assistant")
+            .slice(-11, -1)
+            .map((t) => ({ role: t.role, text: t.text }));
 
-        if (!res.ok || !data.ok) {
-          setErrorMessage(data.error ?? "Concierge request failed");
-          setStatus("idle");
-          return;
-        }
+          const cartSummary = useCartStore.getState().getVoiceSummary();
 
-        if (data.clientToolCalls) {
-          for (const call of data.clientToolCalls) {
-            if (call.name in elevenLabsClientTools) {
-              await elevenLabsClientTools[call.name](call.args);
-            }
-          }
-        }
+          const res = await fetch("/api/voice/chat", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              message: trimmed,
+              cartItemCount: useCartStore.getState().getItemCount(),
+              cartSummary,
+              history: recentHistory,
+            }),
+          });
+          const data = (await res.json()) as {
+            ok: boolean;
+            replyText?: string;
+            clientToolCalls?: Array<{
+              name:
+                | "add_to_cart"
+                | "update_cart_item"
+                | "remove_from_cart"
+                | "get_cart_summary"
+                | "navigate_ui"
+                | "clear_cart";
+              args: Record<string, unknown>;
+            }>;
+            toolActivities?: string[];
+            error?: string;
+          };
 
-        if (data.replyText) {
-          appendMessage("assistant", data.replyText);
-          if (
-            provider === "demo-text" &&
-            typeof window !== "undefined" &&
-            "speechSynthesis" in window &&
-            !useVoiceStore.getState().isMuted &&
-            useVoiceStore.getState().status !== "idle"
-          ) {
-            window.speechSynthesis.cancel();
-            const utterance = new SpeechSynthesisUtterance(data.replyText);
-            utterance.lang = "en-NG";
-            utterance.rate = 1.02;
-            setStatus("speaking");
-            utterance.onend = () => {
-              if (useVoiceStore.getState().status === "speaking") {
-                setStatus("listening");
-              }
-            };
-            window.speechSynthesis.speak(utterance);
+          if (!res.ok || !data.ok) {
+            setErrorMessage(data.error ?? "Concierge request failed");
+            setStatus("idle");
             return;
           }
-        }
-      } catch {
-        setErrorMessage("Unable to reach concierge server.");
-      }
 
-      setStatus("idle");
+          if (data.clientToolCalls) {
+            for (const call of data.clientToolCalls) {
+              if (call.name === "clear_cart") {
+                useCartStore.getState().clearCart();
+                const orderCode =
+                  typeof call.args.orderCode === "string"
+                    ? call.args.orderCode
+                    : null;
+                if (orderCode) {
+                  useCartStore.getState().setLastVoiceOrderCode(orderCode);
+                }
+              } else if (call.name in elevenLabsClientTools) {
+                await elevenLabsClientTools[call.name](call.args);
+              }
+            }
+          }
+
+          if (data.replyText) {
+            appendMessage("assistant", data.replyText);
+            if (
+              provider === "demo-text" &&
+              typeof window !== "undefined" &&
+              "speechSynthesis" in window &&
+              !useVoiceStore.getState().isMuted &&
+              useVoiceStore.getState().status !== "idle"
+            ) {
+              window.speechSynthesis.cancel();
+              const utterance = new SpeechSynthesisUtterance(data.replyText);
+              utterance.lang = "en-NG";
+              utterance.rate = 1.02;
+              setStatus("speaking");
+              utterance.onend = () => {
+                if (useVoiceStore.getState().status === "speaking") {
+                  setStatus("listening");
+                }
+              };
+              window.speechSynthesis.speak(utterance);
+              return;
+            }
+          }
+        } catch {
+          setErrorMessage("Unable to reach concierge server.");
+        }
+
+        setStatus("idle");
+      };
+
+      const queued = textQueueRef.current.then(run, run);
+      textQueueRef.current = queued;
+      await queued;
     },
     [
       activeProvider,
