@@ -167,7 +167,8 @@ export async function startGeminiLiveSession(
     node.connect(outputAudioCtx.destination);
 
     const now = outputAudioCtx.currentTime;
-    const startAt = Math.max(now + 0.02, nextPlayTime);
+    // Only add a small jitter buffer at the start of a burst; keep consecutive chunks gapless
+    const startAt = nextPlayTime > now ? nextPlayTime : now + 0.05;
     nextPlayTime = startAt + buffer.duration;
 
     activeSources.add(node);

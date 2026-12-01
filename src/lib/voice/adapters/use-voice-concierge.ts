@@ -258,17 +258,24 @@ export function useVoiceConciergeController() {
         return;
       }
 
-      // Otherwise use Demo-Text / Browser Speech backend
+      // Otherwise use AI-backed Text / Demo-Text backend
       appendMessage("user", trimmed);
       setStatus("thinking");
 
       try {
+        const recentHistory = useVoiceStore
+          .getState()
+          .transcript.filter((t) => t.role === "user" || t.role === "assistant")
+          .slice(-9, -1)
+          .map((t) => ({ role: t.role, text: t.text }));
+
         const res = await fetch("/api/voice/chat", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             message: trimmed,
             cartItemCount: useCartStore.getState().getItemCount(),
+            history: recentHistory,
           }),
         });
         const data = (await res.json()) as {
@@ -299,6 +306,7 @@ export function useVoiceConciergeController() {
         if (data.replyText) {
           appendMessage("assistant", data.replyText);
           if (
+            provider === "demo-text" &&
             typeof window !== "undefined" &&
             "speechSynthesis" in window &&
             !useVoiceStore.getState().isMuted &&
